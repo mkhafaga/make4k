@@ -1,0 +1,96 @@
+# Make4K: project plan
+
+Windows desktop app that AI-upscales images to 4K, fully offline.
+**Stack:** Flutter (Windows desktop) + bundled Real-ESRGAN ncnn-vulkan engine (GPU, CPU fallback).
+
+Legend: **E** = Epic, **S** = Story (sub-issue of its epic), **T** = Task (checklist inside its story).
+Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Later**.
+
+---
+
+## E1. Foundation & AI engine (MVP)
+
+**S1.1 Project setup.** As a developer, I have a Flutter Windows project that builds in CI.
+- [ ] T: Verify Flutter Windows toolchain (Visual Studio C++ workload)
+- [ ] T: Create Flutter project `make4k` with Windows target
+- [ ] T: Add `.gitignore`, README, MIT license
+- [ ] T: GitHub Actions workflow: `flutter analyze`, test, Windows build
+
+**S1.2 Bundle the AI engine.** As a user, the AI works offline with nothing extra to install.
+- [ ] T: Ship `realesrgan-ncnn-vulkan.exe` + models with the Windows build
+- [ ] T: Add Real-ESRGAN / ncnn license notices (BSD-3)
+- [ ] T: Dart `EngineService`: run the exe, parse % progress from stderr, cancel
+- [ ] T: Detect GPU; fall back to CPU and show a "slow mode" notice
+
+## E2. Upscaling pipeline
+
+**S2.1 Upscale one image to 4K (MVP).** As a user, I get a sharp 4K version of any image whatever its size.
+- [ ] T: Read image size and apply EXIF rotation
+- [ ] T: Choose AI passes by size (≥3840: none · ≥960: 1×4× · smaller: 2×4×)
+- [ ] T: High-quality final resize so the long side is exactly 3840 px
+- [ ] T: Save next to original as `name_4K.jpg/png`, never overwrite
+
+**S2.2 Output shape options (v1.0).** As a user, I choose how non-16:9 images become 4K.
+- [ ] T: Long side 3840 (keep shape, default)
+- [ ] T: Fit 3840×2160 with blurred background
+- [ ] T: Fill 3840×2160 with centred crop
+- [ ] T: Auto-swap to 2160×3840 for portrait images
+
+**S2.3 Photo vs art model (v1.0).** As a user, I pick the model that suits my image.
+- [ ] T: Photo (`realesrgan-x4plus`) and Art/anime (`realesrgan-x4plus-anime`) options
+
+**S2.4 Robustness (v1.0).** As a user, odd images don't crash the app.
+- [ ] T: Keep transparency for PNGs
+- [ ] T: Tile very large images to avoid GPU out-of-memory
+- [ ] T: Clear per-image error messages + log file
+- [ ] T: Unsupported formats (webp/heic) handled or reported
+
+## E3. Desktop UI
+
+**S3.1 Add images (MVP).** As a user, I drag images onto the window or pick them.
+- [ ] T: Drag & drop files/folders onto the window
+- [ ] T: "Add images" file picker
+- [ ] T: Queue list: thumbnail, name, source resolution, planned work ("1280×720 → 4× AI")
+
+**S3.2 Progress & control (MVP).** As a user, I see progress and can stop.
+- [ ] T: Per-image and overall progress bars
+- [ ] T: Cancel current / cancel all
+- [ ] T: "Open folder" / "Show file" when done
+
+**S3.3 Before/after compare (v1.0).** As a user, I compare the original and the 4K result.
+- [ ] T: Split slider view with zoom/pan to 100%
+
+**S3.4 Settings (v1.0).** As a user, my choices are remembered.
+- [ ] T: Settings panel: model, shape, format (JPG/PNG), JPG quality, output folder
+- [ ] T: Persist settings between launches
+
+**S3.5 App look (v1.0).**
+- [ ] T: App icon, light/dark theme, window title and about box
+
+## E4. Packaging & release (v1.0)
+
+**S4.1 Installable app.** As a user, I install Make4K like any Windows app.
+- [ ] T: Installer (Inno Setup) + portable zip
+- [ ] T: Version number shown in the app
+
+**S4.2 Release automation.** As a developer, tagging a version publishes a release.
+- [ ] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release
+
+**S4.3 Explorer right-click "Make 4K" (optional).** As a user, I can upscale without opening the app.
+- [ ] T: Installer registers a per-user context-menu entry that opens the app with the files
+
+## E5. Android version (Later)
+
+**S5.1 Feasibility spike.** Run Real-ESRGAN on-device and measure speed/quality.
+**S5.2 Android UI** reusing the Flutter screens.
+**S5.3 Google Play release** (NerdyApps account).
+
+---
+
+## GitHub dashboard (Projects)
+
+- **Issues:** each epic and story is an issue; stories are sub-issues of their epic; tasks are checklists in the story.
+- **Labels:** `epic`, `story`, `task`, plus area labels `engine`, `pipeline`, `ui`, `release`, `android`.
+- **Milestones:** MVP, v1.0, Later.
+- **Project fields:** Status (Todo · In progress · Done), Priority (P0–P2), Size (S/M/L), Milestone.
+- **Views:** Board (by Status) · Epics (table grouped by parent epic) · Roadmap (by milestone) · Insights chart (open vs done).
