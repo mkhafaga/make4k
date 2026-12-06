@@ -45,6 +45,22 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: Clear per-image error messages + log file
 - [ ] T: Unsupported formats (webp/heic) handled or reported
 
+**S2.5 Detail boost (v1.0).** As a user, my 4K images look crisp, not soft or waxy.
+- [ ] T: Light sharpening (unsharp mask) after the final resize, tuned on photos and art
+- [ ] T: Detail boost on/off setting (default on), applied to the final image only
+- [ ] T: Tests: the boost raises measured fine detail and doesn't create halos on flat areas
+
+**S2.6 More AI models (v1.0).** As a user, I can try a model that keeps more natural texture.
+- [ ] T: Add `realesr-general-x4v3` (BSD-3), with its denoise strength as a setting
+- [ ] T: Licence check: only models whose licence allows a commercial app (no CC BY-NC models)
+- [ ] T: Fetch, verify (SHA256) and bundle the new model files, and list them in THIRD_PARTY_NOTICES
+- [ ] T: Model picker builds on S2.3, with a short note on what each model is good at
+
+**S2.7 Face restoration (v1.0, spike first).** As a user, faces in small photos come out sharp and natural.
+- [ ] T: Spike: find a face-restoration model with a commercial-friendly licence that runs on Vulkan/ncnn (or another GPU runtime we can bundle)
+- [ ] T: Detect faces, restore them, and blend them back into the 4K image
+- [ ] T: Face restoration on/off setting (default off until quality is proven)
+
 ## E3. Desktop UI
 
 **S3.1 Add images (MVP).** As a user, I drag images onto the window or pick them.
