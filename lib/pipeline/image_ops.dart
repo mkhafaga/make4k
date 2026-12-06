@@ -95,15 +95,13 @@ img.Image _resize(img.Image image, int width, int height) {
   );
 }
 
-/// Scales the PNG [src] so its longest side is [longSide] and writes a PNG.
-ImageDims resizeLongSide(String src, String dstPng, int longSide) {
+/// Scales the PNG [src] to [width] x [height] and writes a PNG. Enlarging
+/// uses nearest neighbour, which keeps the exact colours of tiny images.
+ImageDims resizeTo(String src, String dstPng, int width, int height) {
   final image = _read(src);
-  final scale = longSide / (image.width > image.height ? image.width : image.height);
-  final out = _resize(
-    image,
-    (image.width * scale).round().clamp(1, longSide),
-    (image.height * scale).round().clamp(1, longSide),
-  );
+  final out = width >= image.width && height >= image.height
+      ? img.copyResize(image, width: width, height: height, interpolation: img.Interpolation.nearest)
+      : _resize(image, width, height);
   File(dstPng).writeAsBytesSync(img.encodePng(out, level: 1));
   return _dims(out);
 }

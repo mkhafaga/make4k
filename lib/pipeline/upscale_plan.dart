@@ -8,6 +8,31 @@ const int target4K = 3840;
 /// afterwards still gives a supersampled, sharp image.
 const int maxAiInput = 1920;
 
+/// The engine garbles images smaller than its tile padding (about 12 px; bug
+/// #30), so smaller AI inputs are enlarged to at least this short side.
+const int minAiInput = 16;
+
+/// Size to give the engine for an AI pass on a [width] x [height] image, or
+/// null to use it as it is: the long side is shrunk to [maxAiInput] at most,
+/// then a short side under [minAiInput] is enlarged by a whole factor (so
+/// pixels stay square when enlarged with nearest neighbour).
+({int width, int height})? aiInputSize(int width, int height) {
+  var (w, h) = (width, height);
+  final long = w > h ? w : h;
+  if (long > maxAiInput) {
+    final scale = maxAiInput / long;
+    w = (w * scale).round().clamp(1, maxAiInput);
+    h = (h * scale).round().clamp(1, maxAiInput);
+  }
+  final short = w < h ? w : h;
+  if (short < minAiInput) {
+    final factor = (minAiInput / short).ceil();
+    w *= factor;
+    h *= factor;
+  }
+  return w == width && h == height ? null : (width: w, height: h);
+}
+
 /// How many 4x AI passes an image with this longest side gets (0, 1 or 2).
 ///
 /// - 3840 px or more: 0 (already 4K, resize only)

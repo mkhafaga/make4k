@@ -20,6 +20,27 @@ void main() {
     });
   });
 
+  group('aiInputSize', () {
+    test('normal sizes go to the engine as they are', () {
+      expect(aiInputSize(640, 480), isNull);
+      expect(aiInputSize(1920, 1080), isNull);
+      expect(aiInputSize(16, 16), isNull);
+    });
+    test('big inputs are scaled to 1920 on the long side', () {
+      expect(aiInputSize(3000, 1500), (width: 1920, height: 960));
+      expect(aiInputSize(1440, 2560), (width: 1080, height: 1920));
+    });
+    test('tiny inputs are enlarged by a whole factor to at least 16 px (bug #30)', () {
+      expect(aiInputSize(1, 1), (width: 16, height: 16));
+      expect(aiInputSize(2, 3), (width: 16, height: 24));
+      expect(aiInputSize(200, 4), (width: 800, height: 16));
+      expect(aiInputSize(12, 40), (width: 24, height: 80));
+    });
+    test('very thin strips are shrunk, then enlarged', () {
+      expect(aiInputSize(3000, 10), (width: 5760, height: 18));
+    });
+  });
+
   test('describePlan', () {
     expect(describePlan(0), 'resize only');
     expect(describePlan(1), '4× AI');

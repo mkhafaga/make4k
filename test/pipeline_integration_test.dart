@@ -175,4 +175,17 @@ Future<void> main() async {
     await expectLater(future, throwsA(isA<UpscaleCancelled>()));
     expect(tmp.listSync().map((e) => p.basename(e.path)), isNot(contains(startsWith('stop_4K'))));
   }, skip: skip, timeout: t);
+
+  test('tiny 1x1 and 2x3 images keep their colour (bug #30)', () async {
+    for (final (w, h) in [(1, 1), (2, 3)]) {
+      final src = p.join(tmp.path, 'tiny_${w}x$h.png');
+      File(src).writeAsBytesSync(img.encodePng(img.Image(width: w, height: h)..clear(img.ColorRgb8(200, 50, 50))));
+      final r = await run(src);
+      final size = sizeOf(r.outputPath);
+      expect(size, w == 1 ? (w: 3840, h: 3840) : (w: 2560, h: 3840));
+      final px = img.decodeImage(File(r.outputPath).readAsBytesSync())!.getPixel(size.w ~/ 2, size.h ~/ 2);
+      final (red, green, blue) = (px.r.toInt(), px.g.toInt(), px.b.toInt());
+      expect((red - 200).abs() + (green - 50).abs() + (blue - 50).abs(), lessThan(30), reason: '${w}x$h: $px');
+    }
+  }, skip: skip, timeout: t);
 }

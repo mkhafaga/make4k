@@ -61,8 +61,8 @@ abstract class Upscaler {
 Future<ImageDims> _decodeUprightInIsolate(String src, String dstPng, String alphaPng) =>
     Isolate.run(() => decodeUpright(src, dstPng, alphaPng: alphaPng));
 
-Future<ImageDims> _resizeInIsolate(String src, String dstPng, int longSide) =>
-    Isolate.run(() => resizeLongSide(src, dstPng, longSide));
+Future<ImageDims> _resizeInIsolate(String src, String dstPng, int width, int height) =>
+    Isolate.run(() => resizeTo(src, dstPng, width, height));
 
 Future<ImageDims> _saveInIsolate(String src, String dst, bool jpeg, bool detailBoost, String? alphaPng) =>
     Isolate.run(() => saveFinal4K(src, dst, jpeg: jpeg, detailBoost: detailBoost, alphaPng: alphaPng));
@@ -110,9 +110,12 @@ class UpscalePipeline implements Upscaler {
       final aiShare = passes == 0 ? 0.0 : 1 - _prepareShare - _saveShare - faceShare;
       for (var i = 0; i < passes; i++) {
         checkCancelled();
-        if (size.width > maxAiInput || size.height > maxAiInput) {
+        // Big inputs are scaled down (memory and time), tiny ones enlarged
+        // (the engine garbles them, bug #30).
+        final engineSize = aiInputSize(size.width, size.height);
+        if (engineSize != null) {
           final to = p.join(tmp.path, 'prescaled_$i.png');
-          final r = await _resizeInIsolate(current, to, maxAiInput);
+          final r = await _resizeInIsolate(current, to, engineSize.width, engineSize.height);
           current = to;
           size = (width: r.width, height: r.height);
         }
