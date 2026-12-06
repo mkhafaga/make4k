@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import '../platform/native_file.dart';
+
 import 'detail_boost.dart';
 import 'upscale_plan.dart';
 
@@ -478,6 +480,7 @@ ImageDims saveFinal4K(
   bool inOutputFolder = false,
   OutputShape shape = OutputShape.longSide,
   bool portraitFrame = false,
+  NativeFile? into,
 }) {
   final image = _read(src);
   final plan = planShape(image.width, image.height, shape, portraitFrame: portraitFrame);
@@ -506,35 +509,24 @@ ImageDims saveFinal4K(
     out = canvas;
   }
   final bytes = jpeg ? img.encodeJpg(out, quality: jpegQuality.clamp(1, 100)) : img.encodePng(out, level: 6);
-  // A new file with a random name, created only if nothing (not even a link)
-  // has that name: the write never lands in, and the cleanup never deletes,
-  // a file someone else put there (bug #90).
-  // A fixed-length name in the result's folder (".make4k.<16 hex>.part"), so
-  // a long result name still fits Windows' 255-character limit.
-  final part = File(unpredictablePath('${File(dst).parent.path}${Platform.pathSeparator}.make4k', '.part'));
-  var created = false;
+  // Written through a handle to a file this save created itself (CREATE_NEW),
+  // never by path again: whatever the folder or the name points at by now,
+  // only that file is written to or deleted (bugs #90, #97). [into] is the
+  // result name reserved by reserveOutputPath.
+  final owned = into == null;
+  final NativeFile file;
   try {
-    part.createSync(exclusive: true);
-    created = true;
-    final raf = part.openSync(mode: FileMode.writeOnlyAppend);
-    try {
-      raf.writeFromSync(bytes);
-      raf.flushSync();
-    } finally {
-      raf.closeSync();
-    }
-    part.renameSync(dst);
+    file = into ?? NativeFile.createNew(dst);
   } on FileSystemException catch (e) {
-    if (created) {
-      try {
-        part.deleteSync();
-      } on FileSystemException {
-        // Nothing more to do.
-      }
-    }
     throw SaveException(dst, describeSaveError(e, inOutputFolder: inOutputFolder), e.toString());
   }
-  return _dims(out);
+  try {
+    file.writeAll(bytes);
+  } on FileSystemException catch (e) {
+    if (owned) _discard(file);
+    throw SaveException(dst, describeSaveError(e, inOutputFolder: inOutputFolder), e.toString());
+  }
+  if (owned) file.close();  return _dims(out);
 }
 
 /// Upright RGBA pixels of an image, for showing it on screen.
@@ -594,12 +586,13 @@ String unpredictablePath(String path, String suffix) {
 }
 
 /// Picks the 4K result's name in [folder] (next to [inputPath] when null) and
-/// reserves it with an empty file, so a file another app creates there while
-/// the image is being encoded is never replaced: [saveFinal4K]'s final rename then only replaces
-/// this placeholder (on Windows a rename overwrites). [reserved] is false when
-/// the folder can't be written, with the [error] that says why; the image is
-/// then not saved at all (bug #90).
-({String path, bool reserved, FileSystemException? error}) reserveOutputPath(
+/// reserves it by creating it, empty: [file] is that new file, open for
+/// [saveFinal4K] (`into:`) to write the image through, so nothing else is
+/// ever written to or replaced (bugs #90, #97). The caller closes it, or
+/// removes it with [discardReserved] if saving fails. [reserved] is false
+/// when the folder can't be written, with the [error] that says why; the
+/// image is then not saved at all.
+({String path, bool reserved, FileSystemException? error, NativeFile? file}) reserveOutputPath(
   String inputPath, {
   required bool jpeg,
   String? folder,
@@ -609,10 +602,10 @@ String unpredictablePath(String path, String suffix) {
   while (true) {
     final dest = uniqueOutputPath(inputPath, jpeg: jpeg, folder: folder, exists: taken);
     try {
-      File(dest).createSync(exclusive: true);
-      return (path: dest, reserved: true, error: null);
+      final file = NativeFile.createNew(dest);
+      return (path: dest, reserved: true, error: null, file: file);
     } on FileSystemException catch (e) {
-      if (!taken(dest)) return (path: dest, reserved: false, error: e);
+      if (!taken(dest)) return (path: dest, reserved: false, error: e, file: null);
       // Someone else took the name just now: try the next one.
     }
   }
@@ -630,3 +623,16 @@ String describeSaveError(FileSystemException e, {bool inOutputFolder = false}) {
     _ => '$prefix: ${osMessage(e)}',
   };
 }
+
+/// Deletes [file] (through its handle, so only that file) and closes it.
+void _discard(NativeFile file) {
+  try {
+    file.deleteOnClose();
+  } on FileSystemException {
+    // Best effort; it is closed either way.
+  }
+  file.close();
+}
+
+/// Removes the reserved result [file] after a failed save and closes it.
+void discardReserved(NativeFile file) => _discard(file);
