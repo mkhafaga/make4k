@@ -52,7 +52,7 @@ class QueueItem {
 
   int? get aiPasses {
     final w = width, h = height;
-    return w == null || h == null ? null : planAiPasses(w > h ? w : h);
+    return w == null || h == null ? null : planAiPassesFor(w, h);
   }
 
   ({int width, int height})? get outputDims {

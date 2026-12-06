@@ -188,4 +188,13 @@ Future<void> main() async {
       expect((red - 200).abs() + (green - 50).abs() + (blue - 50).abs(), lessThan(30), reason: '${w}x$h: $px');
     }
   }, skip: skip, timeout: t);
+
+  test('strips too thin for the engine get a plain resize (bug #40)', () async {
+    final src = p.join(tmp.path, 'strip.png');
+    File(src).writeAsBytesSync(img.encodePng(img.Image(width: 3000, height: 1)..clear(img.ColorRgb8(200, 50, 50))));
+    final r = await run(src);
+    expect(r.aiPasses, 0);
+    expect(sizeOf(r.outputPath), (w: 3840, h: 1));
+    expect(img.decodeImage(File(r.outputPath).readAsBytesSync())!.getPixel(1920, 0), img.ColorRgb8(200, 50, 50));
+  }, skip: skip, timeout: t);
 }

@@ -99,8 +99,7 @@ class UpscalePipeline implements Upscaler {
       var current = sourcePng;
       final alphaPng = p.join(tmp.path, 'alpha.png');
       final source = await _decodeUprightInIsolate(input, current, alphaPng);
-      final longSide = source.width > source.height ? source.width : source.height;
-      final passes = planAiPasses(longSide);
+      final passes = planAiPassesFor(source.width, source.height);
       var size = (width: source.width, height: source.height);
 
       // Faces are restored only after an AI upscale: in images that are
