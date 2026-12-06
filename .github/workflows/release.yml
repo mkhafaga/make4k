@@ -40,15 +40,27 @@ jobs:
 
       - uses: ./.github/actions/build-and-test
 
-      - name: Install Inno Setup if missing
+      # A fixed Inno Setup builds every release (bugs #74, #86): the runner image ships its own version, so
+      # install the pinned one over it (or downgrade) when it differs, then check the ISCC.exe package.ps1 uses.
+      - name: Install Inno Setup 6.7.1
         shell: pwsh
         run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path $iscc)) {
-            # A fixed version, so a release is built by a known Inno Setup (bug #74).
-            choco install innosetup --version 6.7.1 -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed ($LASTEXITCODE)" }
+          $want = '6.7.1'
+          $have = (choco list innosetup --exact --limit-output) -replace '^innosetup\|', ''
+          Write-Host "Chocolatey innosetup: '$have'"
+          if ($have -ne $want) {
+            choco install innosetup --version $want --allow-downgrade -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup $want failed ($LASTEXITCODE)" }
           }
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+          # ISCC.exe carries no file version; its preprocessor knows it.
+          $probe = Join-Path $env:RUNNER_TEMP 'inno_version.iss'
+          Set-Content $probe '#pragma message "INNO_VERSION=" + Str(Ver >> 24) + "." + Str((Ver >> 16) & 0xFF) + "." + Str((Ver >> 8) & 0xFF)'
+          $found = (& $iscc $probe 2>&1 | Out-String) -replace '(?s).*INNO_VERSION=(\d+\.\d+\.\d+).*', '$1'
+          $global:LASTEXITCODE = 0  # the probe is not a full script, so ISCC exits 2 on purpose
+          Write-Host "ISCC $iscc is Inno Setup $found"
+          if ($found -ne $want) { throw "ISCC at $iscc is Inno Setup '$found', not $want" }
 
       - name: Package installer and portable zip
         shell: pwsh
