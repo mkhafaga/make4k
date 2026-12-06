@@ -13,6 +13,7 @@ Make4K runs on 64-bit Windows 10 or 11. Two downloads, same app:
 - **`Make4K-<version>-setup.exe`**: installs for your user account only (no admin rights needed) into
   `%LOCALAPPDATA%\Programs\Make4K`, adds a Start menu shortcut, and can be removed from Settings > Apps.
   Running a newer setup upgrades in place.
+  The setup also offers **Add 'Make 4K' to the right-click menu for images** (ticked by default).
 - **`Make4K-<version>-portable.zip`**: unzip anywhere and run `make4k.exe`. Nothing is installed.
 
 Everything it needs (the AI engine, models and the Visual C++ runtime) is included.
@@ -20,6 +21,14 @@ The downloads are not code-signed yet, so Windows SmartScreen may say "Windows p
 click **More info** and then **Run anyway**.
 
 The version is shown under the (i) button in the top-right corner of the app.
+
+### Right-click "Make 4K"
+
+With that option, right-clicking images (JPG, PNG, WebP, BMP, GIF, TIFF) or a folder in File Explorer shows
+**Make 4K**. It opens Make4K with them in the list (a folder adds every image inside); press **Make 4K** in the app to
+start. If Make4K is already open, the images join its list and the window comes to the front: only one Make4K runs at
+a time. On Windows 11 the entry is under **Show more options** (Shift+F10); a top-level entry on the new menu needs
+a packaged app, which Make4K isn't yet. Uninstalling removes the entry.
 
 ## Develop
 
@@ -73,6 +82,9 @@ powershell -ExecutionPolicy Bypass -File tools/package.ps1 -SkipBuild  # package
 It needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (found on `PATH` or in its usual install folders, or
 pass `-Iscc <path>`). The installer script is `installer/make4k.iss`. The build copies the Visual C++ runtime DLLs
 from Visual Studio's redist folder next to `make4k.exe` and the face helper, so no separate runtime install is needed.
+
+`tools/check_single_instance.ps1` checks with a debug build (`flutter build windows --debug`) that a second `make4k.exe`,
+as started by the right-click entry, hands its files to the running one and exits.
 
 ### Release
 

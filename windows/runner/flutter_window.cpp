@@ -3,6 +3,21 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "single_instance.h"
+
+namespace {
+
+// Shows the window in front after another Make4K process sent it files. That
+// process allowed it (AllowSetForegroundWindow), so Windows doesn't just
+// flash the taskbar button. Before the first frame the window is still
+// hidden; it shows itself when ready.
+void BringToFront(HWND window) {
+  if (!IsWindowVisible(window)) return;
+  if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
+  SetForegroundWindow(window);
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -28,6 +43,8 @@ bool FlutterWindow::OnCreate() {
   native_bridge_ = std::make_unique<NativeBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  // Later Make4K processes find this window and send it their files.
+  single_instance::MarkMainWindow(GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -74,6 +91,22 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         return 0;
       }
       break;
+    case WM_DESTROY:
+      // Closing: later processes must start their own Make4K, not send here.
+      single_instance::UnmarkMainWindow(hwnd);
+      break;
+    case WM_COPYDATA: {
+      // Files from a second Make4K process (see single_instance.h).
+      std::vector<std::wstring> paths;
+      if (native_bridge_ &&
+          single_instance::ReadForwardedPaths(
+              reinterpret_cast<const COPYDATASTRUCT*>(lparam), &paths)) {
+        native_bridge_->OpenFiles(paths);
+        BringToFront(hwnd);
+        return TRUE;
+      }
+      break;
+    }
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);

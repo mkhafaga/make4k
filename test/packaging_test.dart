@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:make4k/queue/image_header.dart';
 import 'package:path/path.dart' as p;
 
 /// Checks on the Windows bundle and installer script (S4.1). The real install,
@@ -58,6 +59,41 @@ void main() {
       expect(iss, contains(r'Type: filesandordirs; Name: "{app}\data"'));
     });
 
+    // S4.3: Explorer right-click "Make 4K".
+    test('offers the right-click entry as a task, ticked by default', () {
+      final task = RegExp(r'^Name: "contextmenu";.*$', multiLine: true).firstMatch(iss)?.group(0);
+      expect(task, isNotNull);
+      expect(task, contains("Add 'Make 4K' to the right-click menu for images"));
+      expect(task, isNot(contains('unchecked')));
+    });
+
+    test('registers the entry per user for every supported image type and for folders', () {
+      final types = RegExp(r'#dim ImageTypes\[(\d+)\] \{([^}]*)\}').firstMatch(iss)!;
+      final listed = RegExp(r'"([^"]+)"').allMatches(types.group(2)!).map((m) => m.group(1)).toSet();
+      expect(listed, supportedImageExtensions);
+      expect(int.parse(types.group(1)!), listed.length);
+      expect(iss, contains(r'Parent = "Software\Classes\SystemFileAssociations\" + ImageTypes[I]'));
+      expect(iss, contains(r'Parent = "Software\Classes\Directory"'));
+      // Every registry line is under HKCU (no admin rights) and tied to the task.
+      final lines = RegExp(r'^Root: .*$', multiLine: true).allMatches(iss).map((m) => m.group(0)!).toList();
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, startsWith('Root: HKCU;'));
+        expect(line, matches(RegExp(r'Tasks: (not )?contextmenu$')));
+      }
+    });
+
+    test('opens Make4K with the clicked file, both paths quoted', () {
+      expect(iss, contains(r'ValueData: """{app}\make4k.exe"" ""%1"""'));
+      expect(
+        iss,
+        contains(
+          r'Subkey: "{#Parent}\shell\Make4K"; ValueType: string; ValueName: ""; ValueData: "Make 4K"; '
+          'Flags: uninsdeletekey',
+        ),
+      );
+    });
+
     // A fresh install may go into a folder that already has other files in it;
     // only an upgrade of Make4K in that same folder may clear old files (#42).
     test('only clears old files when upgrading Make4K in the same folder', () {
@@ -79,8 +115,12 @@ void main() {
       final mutex = RegExp(r"AppRunningMutex = '([^']+)';").firstMatch(iss)!.group(1)!;
       expect(iss, contains('function InitializeUninstall(): Boolean;'));
       expect(iss, contains('CheckForMutexes(AppRunningMutex)'));
-      final runner = File(p.join('windows', 'runner', 'main.cpp')).readAsStringSync();
-      expect(runner, contains('CreateMutexW(nullptr, FALSE, L"$mutex")'));
+      // The single-instance check creates it first thing in wWinMain (S4.3).
+      final runner = File(p.join('windows', 'runner', 'single_instance.cpp')).readAsStringSync();
+      expect(runner, contains('constexpr wchar_t kMutexName[] = L"$mutex";'));
+      expect(runner, contains('CreateMutexW(nullptr, FALSE, kMutexName)'));
+      final main = File(p.join('windows', 'runner', 'main.cpp')).readAsStringSync();
+      expect(main, contains('single_instance::ForwardToRunningInstance()'));
     });
 
     test('names the output after the pubspec version', () {

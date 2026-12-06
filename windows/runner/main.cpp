@@ -3,21 +3,23 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+#include "single_instance.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // One Make4K per session: if it is already running, hand it our files
+  // (Explorer's right-click "Make 4K" on several images) and exit. This also
+  // creates the mutex the uninstaller checks for (see single_instance.cpp).
+  if (single_instance::ForwardToRunningInstance()) {
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
-
-  // Tells the uninstaller (installer/make4k.iss) that Make4K is running, so it
-  // asks for the app to be closed instead of leaving its files behind. Windows
-  // closes the handle when the process exits. Keep the name in step with the
-  // installer's AppRunningMutex.
-  ::CreateMutexW(nullptr, FALSE, L"Make4K.AppRunning");
 
   // Put the app in a job object that ends its child processes when the app
   // exits, so an AI engine run never keeps going after Make4K is closed.
