@@ -27,8 +27,10 @@ void MarkMainWindow(HWND window);
 void UnmarkMainWindow(HWND window);
 
 // For WM_COPYDATA in the main window: returns true and fills |paths| if
-// |data| is a list of paths sent by ForwardToRunningInstance.
-bool ReadForwardedPaths(const COPYDATASTRUCT* data,
+// |data| is a list of paths sent by ForwardToRunningInstance and this window
+// now owns them. Returns false if the sender has already given up waiting and
+// adds them in its own window: the message must then be ignored.
+bool TakeForwardedPaths(const COPYDATASTRUCT* data,
                         std::vector<std::wstring>* paths);
 
 }  // namespace single_instance

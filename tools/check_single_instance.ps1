@@ -10,6 +10,9 @@
        exit within seconds and the running app must add all three together.
     2. Nothing is running; three processes start at once. One must stay and
        add all three images together.
+    3. The running app takes a file but answers after the sender stopped waiting (debug
+       hook MAKE4K_TEST_SLOW_HANDOVER_MS), so the sender opens its own window. The file
+       must still be added only once (#55).
   Uses small generated PNGs in a temp folder. Fails if make4k.exe is already running.
 
 .EXAMPLE
@@ -80,6 +83,22 @@ try {
   foreach ($name in $names) { Start-Process $Exe -ArgumentList "`"$(Join-Path $work $name)`"" | Out-Null }
   Start-Sleep -Seconds 8
   Test-Log 'Three processes started at once'
+  Stop-Make4K
+
+  # 3. The running app takes the message but answers after the sender stopped waiting (5 s), so the
+  #    sender opens its own window (#55). The file must be added once, by one of the two.
+  Remove-Item $log -ErrorAction SilentlyContinue
+  $env:MAKE4K_TEST_SLOW_HANDOVER_MS = '8000'
+  $first = Start-Process $Exe -PassThru
+  $env:MAKE4K_TEST_SLOW_HANDOVER_MS = $null
+  for ($i = 0; $i -lt 100 -and $first.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 100; $first.Refresh() }
+  Start-Sleep -Seconds 3
+  Start-Process $Exe -ArgumentList "`"$(Join-Path $work 'alpha.png')`"" | Out-Null
+  Start-Sleep -Seconds 20
+  $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
+  $ok = $lines.Count -eq 1 -and $lines[0] -eq (Join-Path $work 'alpha.png')
+  Write-Host ('Running app answers late: {0} ({1} batch(es) added)' -f $(if ($ok) { 'OK' } else { 'FAILED' }), $lines.Count)
+  if (-not $ok) { $lines | ForEach-Object { Write-Host "  $_" }; $failed = $true }
 } finally {
   Stop-Make4K
   Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

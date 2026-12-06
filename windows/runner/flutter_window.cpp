@@ -114,8 +114,18 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_COPYDATA: {
       // Files from a second Make4K process (see single_instance.h).
       std::vector<std::wstring> paths;
+#ifndef NDEBUG
+      // Debug builds only: MAKE4K_TEST_SLOW_HANDOVER_MS makes this window
+      // answer that late, after the sender stopped waiting (#55, see
+      // tools/check_single_instance.ps1).
+      wchar_t slow[16] = {};
+      if (GetEnvironmentVariableW(L"MAKE4K_TEST_SLOW_HANDOVER_MS", slow,
+                                  ARRAYSIZE(slow)) > 0) {
+        Sleep(static_cast<DWORD>(_wtoi(slow)));
+      }
+#endif
       if (native_bridge_ &&
-          single_instance::ReadForwardedPaths(
+          single_instance::TakeForwardedPaths(
               reinterpret_cast<const COPYDATASTRUCT*>(lparam), &paths)) {
         native_bridge_->OpenFiles(paths);
         BringToFront(hwnd);
