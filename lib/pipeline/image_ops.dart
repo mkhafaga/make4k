@@ -381,10 +381,19 @@ typedef UprightPixels = ({int width, int height, int sourceWidth, int sourceHeig
 /// Decodes [src], applies its EXIF rotation and, when it is larger than
 /// [maxWidth] × [maxHeight], shrinks it to fit. Returns straight RGBA8 pixels.
 /// Used by the compare view for photos Flutter's own decoder might not turn
-/// upright.
+/// upright. Decodes like [decodeUpright]: JPEGs much larger than 4K at reduced
+/// scale (the compare view never shows them above 4K), so a huge photo doesn't
+/// need gigabytes; the source size reported is still the full one.
 UprightPixels decodeUprightRgba(String src, {int? maxWidth, int? maxHeight}) {
-  var image = img.bakeOrientation(_read(src));
-  final sourceWidth = image.width, sourceHeight = image.height;
+  final source = _readSource(src);
+  var image = img.bakeOrientation(source.image);
+  // As in decodeUpright: the full size, turned like the decoded image.
+  final swapped = (image.width >= image.height) != (source.width >= source.height);
+  final (sourceWidth, sourceHeight) = source.scale == 1
+      ? (image.width, image.height)
+      : swapped
+      ? (source.height, source.width)
+      : (source.width, source.height);
   if (maxWidth != null && maxHeight != null && (image.width > maxWidth || image.height > maxHeight)) {
     final scale = math.min(maxWidth / image.width, maxHeight / image.height);
     image = _resize(
