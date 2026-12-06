@@ -52,9 +52,6 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
-# Face restoration helper (engine/faces/make4k_faces.exe).
-add_subdirectory("faces")
-
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
@@ -74,6 +71,11 @@ endif()
 
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
+
+# Face restoration helper (engine/faces/make4k_faces.exe). Added after
+# CMAKE_INSTALL_PREFIX is set: earlier, a fresh configure would install it to
+# the default prefix (Program Files) instead of next to the app.
+add_subdirectory("faces")
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
