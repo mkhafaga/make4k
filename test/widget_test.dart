@@ -58,6 +58,12 @@ class _FakeHost implements NativeHost {
 
   String version = '1.4.2+7';
 
+  /// Every title bar change asked of the runner (true = dark).
+  final titleBars = <bool>[];
+
+  @override
+  Future<void> setDarkTitleBar(bool dark) async => titleBars.add(dark);
+
   @override
   Future<String> appVersion() async => version;
 }
@@ -433,6 +439,17 @@ void main() {
       expect(find.textContaining('NerdyApps'), findsOneWidget);
     });
 
+    testWidgets('the About box shows the icon and opens the project page', (tester) async {
+      await pumpApp(tester);
+      await tester.pump();
+      await tester.tap(find.byTooltip('About Make4K 1.4.2'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppIcon), findsWidgets);
+      expect(find.text('Make4K'), findsWidgets);
+      await tester.tap(find.text('Project page'));
+      expect(host.opened, [projectUrl]);
+    });
+
     testWidgets('an unknown version still gives a working About box', (tester) async {
       host.version = '';
       await pumpApp(tester);
@@ -662,6 +679,86 @@ void main() {
       upscaler.gate!.complete();
       await settle(tester);
       expect(tester.widget<IconButton>(settingsButton).onPressed, isNotNull);
+    });
+
+    Brightness appBrightness(WidgetTester tester) => Theme.of(tester.element(find.byType(HomeScreen))).brightness;
+    ThemeMode appThemeMode(WidgetTester tester) => tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode!;
+
+    Future<void> chooseTheme(WidgetTester tester, String label) async {
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      final segment = find.descendant(of: find.byKey(const ValueKey('theme-mode')), matching: find.text(label));
+      await tester.ensureVisible(segment);
+      await tester.tap(segment);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the theme follows Windows by default', (tester) async {
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+      expect(appThemeMode(tester), ThemeMode.system);
+      expect(appBrightness(tester), Brightness.light);
+      expect(host.titleBars, [false]);
+
+      // Windows switches to dark while the app runs.
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(appBrightness(tester), Brightness.dark);
+      expect(host.titleBars, [false, true]);
+    });
+
+    testWidgets('choosing Dark in Settings applies at once and is remembered', (tester) async {
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+      await chooseTheme(tester, 'Dark');
+      expect(appThemeMode(tester), ThemeMode.dark);
+      expect(appBrightness(tester), Brightness.dark);
+      expect(host.titleBars.last, isTrue);
+      expect(SettingsStore(settingsPath).load().themeMode, ThemeMode.dark);
+
+      host.titleBars.clear();
+      await restart(tester);
+      expect(appThemeMode(tester), ThemeMode.dark);
+      expect(appBrightness(tester), Brightness.dark);
+      expect(host.titleBars, [true]);
+
+      // And back to following Windows.
+      await chooseTheme(tester, 'Like Windows');
+      expect(appBrightness(tester), Brightness.light);
+      expect(SettingsStore(settingsPath).load().themeMode, ThemeMode.system);
+    });
+
+    testWidgets('Light wins over a dark Windows setting', (tester) async {
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      SettingsStore(settingsPath).save(const AppSettings(themeMode: ThemeMode.light));
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+      expect(appBrightness(tester), Brightness.light);
+      expect(host.titleBars, [false]);
+    });
+
+    testWidgets('every screen builds in dark mode', (tester) async {
+      SettingsStore(settingsPath).save(const AppSettings(themeMode: ThemeMode.dark));
+      host.nextPick = [makePng('a.png', 64, 48)];
+      await pumpApp(tester, status: EngineStatus.fromDevices(gpu), settings: SettingsStore(settingsPath));
+      expect(appBrightness(tester), Brightness.dark);
+      await tester.tap(find.text('Add images'));
+      await settle(tester);
+      await tester.tap(find.text('Make 4K'));
+      await settle(tester);
+      expect(find.text('Show in folder'), findsOneWidget); // the snack bar
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('About Make4K 1.4.2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Project page'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     for (final size in const [Size(1100, 800), Size(800, 600)]) {

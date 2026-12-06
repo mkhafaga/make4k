@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:path/path.dart' as p;
 
 import '../engine/engine_service.dart';
@@ -23,6 +24,7 @@ class AppSettings {
     this.outputFolder,
     this.shape = OutputShape.longSide,
     this.swapPortrait = true,
+    this.themeMode = ThemeMode.system,
   });
 
   final UpscaleModel model;
@@ -39,6 +41,9 @@ class AppSettings {
 
   /// Fit and Fill: portrait images get a 2160 x 3840 frame.
   final bool swapPortrait;
+
+  /// Light, dark, or follow the Windows setting (S3.5).
+  final ThemeMode themeMode;
 
   OutputOptions get output => OutputOptions(
     format: format,
@@ -57,6 +62,7 @@ class AppSettings {
     String? Function()? outputFolder,
     OutputShape? shape,
     bool? swapPortrait,
+    ThemeMode? themeMode,
   }) => AppSettings(
     model: model ?? this.model,
     detailBoost: detailBoost ?? this.detailBoost,
@@ -66,6 +72,7 @@ class AppSettings {
     outputFolder: outputFolder != null ? outputFolder() : this.outputFolder,
     shape: shape ?? this.shape,
     swapPortrait: swapPortrait ?? this.swapPortrait,
+    themeMode: themeMode ?? this.themeMode,
   );
 
   Map<String, Object?> toJson() => {
@@ -77,6 +84,7 @@ class AppSettings {
     'outputFolder': outputFolder,
     'shape': shape.name,
     'swapPortrait': swapPortrait,
+    'theme': themeMode.name,
   };
 
   /// Reads each key on its own: a missing or invalid value gets its default
@@ -95,6 +103,7 @@ class AppSettings {
       outputFolder: folder is String && folder.isNotEmpty ? folder : null,
       shape: byName(OutputShape.values, json['shape']) ?? d.shape,
       swapPortrait: json['swapPortrait'] is bool ? json['swapPortrait'] as bool : d.swapPortrait,
+      themeMode: byName(ThemeMode.values, json['theme']) ?? d.themeMode,
     );
   }
 

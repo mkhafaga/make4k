@@ -59,6 +59,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # The app icon, shown in the title and About box (drawn by tools/make_icon.dart).
+  assets:
+    - assets/icon/make4k.png
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

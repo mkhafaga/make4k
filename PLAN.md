@@ -93,7 +93,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
   Windows runner)
 
 **S3.5 App look (v1.0).**
-- [ ] T: App icon, light/dark theme, window title and about box
+- [x] T: App icon, light/dark theme, window title and about box (icon drawn by `tools/make_icon.dart`; Light/Dark/Like Windows in Settings; native title bar follows the theme)
 
 ## E4. Packaging & release (v1.0)
 

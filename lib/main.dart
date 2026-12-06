@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
+import 'app_theme.dart';
 import 'app_version.dart';
 import 'engine/engine_service.dart';
 import 'engine/engine_status_banner.dart';
@@ -32,7 +34,7 @@ void main(List<String> args) {
   );
 }
 
-class Make4KApp extends StatelessWidget {
+class Make4KApp extends StatefulWidget {
   const Make4KApp({
     super.key,
     required this.engine,
@@ -51,14 +53,34 @@ class Make4KApp extends StatelessWidget {
   final SettingsStore? settings;
 
   @override
+  State<Make4KApp> createState() => _Make4KAppState();
+}
+
+class _Make4KAppState extends State<Make4KApp> {
+  /// Read once here: the theme is needed above the home screen, which starts
+  /// from the same settings.
+  late final AppSettings _initial = widget.settings?.load() ?? const AppSettings();
+
+  /// Light, dark or like Windows (the default); changed in Settings.
+  late ThemeMode _themeMode = _initial.themeMode;
+
+  @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Make4K',
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.system,
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, brightness: Brightness.dark, useMaterial3: true),
-      home: HomeScreen(engine: engine, upscaler: upscaler, host: host, queue: queue, settings: settings),
+      themeMode: _themeMode,
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      home: HomeScreen(
+        engine: widget.engine,
+        upscaler: widget.upscaler,
+        host: widget.host,
+        queue: widget.queue,
+        settings: widget.settings,
+        initialSettings: _initial,
+        onThemeModeChanged: (mode) => setState(() => _themeMode = mode),
+      ),
     );
   }
 }
@@ -71,6 +93,8 @@ class HomeScreen extends StatefulWidget {
     required this.host,
     required this.queue,
     this.settings,
+    this.initialSettings,
+    this.onThemeModeChanged,
   });
 
   final EngineService engine;
@@ -78,6 +102,12 @@ class HomeScreen extends StatefulWidget {
   final NativeHost host;
   final QueueController queue;
   final SettingsStore? settings;
+
+  /// Settings to start with; loaded from [settings] when null.
+  final AppSettings? initialSettings;
+
+  /// Called when the user picks light, dark or like Windows in Settings.
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -89,7 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Model, Detail boost, Restore faces and output options, remembered
   /// across launches (S3.4).
-  late AppSettings _settings = widget.settings?.load() ?? const AppSettings();
+  late AppSettings _settings = widget.initialSettings ?? widget.settings?.load() ?? const AppSettings();
   late final bool _facesAvailable = widget.engine.facesInstalled;
 
   /// Pubspec version from the runner ("1.2.0+3"); "" until it arrives.
@@ -120,12 +150,29 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _changed() => setState(() {});
 
+  /// Brightness last sent to the runner for the window's title bar.
+  Brightness? _titleBar;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The native title bar follows the app's theme (also when it differs from
+    // the Windows setting), so a dark app doesn't get a white title bar.
+    final brightness = Theme.of(context).brightness;
+    if (brightness != _titleBar) {
+      _titleBar = brightness;
+      widget.host.setDarkTitleBar(brightness == Brightness.dark);
+    }
+  }
+
   /// Applies and saves a settings change. Settings can't change during a run.
   void _update(AppSettings s) {
     if (_queue.isRunning || s == _settings) return;
+    final themeChanged = s.themeMode != _settings.themeMode;
     setState(() => _settings = s);
     _queue.output = s.output;
     widget.settings?.save(s);
+    if (themeChanged) widget.onThemeModeChanged?.call(s.themeMode);
   }
 
   Future<void> _openSettings() => showDialog<void>(
@@ -152,12 +199,35 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showAbout() {
+    final notices = p.join(p.dirname(Platform.resolvedExecutable), 'THIRD_PARTY_NOTICES.txt');
     showAboutDialog(
       context: context,
       applicationName: 'Make4K',
       applicationVersion: versionDetails(_version),
-      applicationIcon: Icon(Icons.hd_outlined, size: 40, color: Theme.of(context).colorScheme.primary),
+      applicationIcon: const AppIcon(size: 48),
       applicationLegalese: 'Offline AI upscaler by NerdyApps · MIT license',
+      children: [
+        const SizedBox(height: 16),
+        const Text('Turns images into 4K with AI on your own graphics card. Nothing is uploaded.'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton.icon(
+              onPressed: () => widget.host.openFile(projectUrl),
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('Project page'),
+            ),
+            // Installed next to make4k.exe (windows/CMakeLists.txt).
+            if (File(notices).existsSync())
+              TextButton.icon(
+                onPressed: () => widget.host.openFile(notices),
+                icon: const Icon(Icons.description_outlined, size: 18),
+                label: const Text('Third-party notices'),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -211,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.hd_outlined, color: theme.colorScheme.primary),
+              const AppIcon(size: 24),
               const SizedBox(width: 8),
               const Flexible(child: Text('Make4K', overflow: TextOverflow.ellipsis, softWrap: false)),
             ],
@@ -377,6 +447,25 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+/// Where Make4K's source, releases and issues live.
+const projectUrl = 'https://github.com/mkhafaga/make4k';
+
+/// The app icon (drawn by tools/make_icon.dart) at [size] logical pixels.
+class AppIcon extends StatelessWidget {
+  const AppIcon({super.key, required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/icon/make4k.png',
+    width: size,
+    height: size,
+    filterQuality: FilterQuality.medium,
+    semanticLabel: 'Make4K',
+  );
 }
 
 /// Debug builds only: with MAKE4K_TEST_LOG set to a file, each list of paths the

@@ -87,8 +87,16 @@ class Win32Window {
   // Retrieves a class instance pointer for |window|
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
-  // Update the window frame's theme to match the system theme.
+  // Update the window frame's theme to match the system theme, or the app's
+  // own choice once SetDarkTitleBar was called.
   static void UpdateTheme(HWND const window);
+
+ public:
+  // Make4K: the app picks light or dark itself (Settings), so the title bar
+  // follows the app's theme rather than the Windows setting.
+  static void SetDarkTitleBar(HWND const window, bool dark);
+
+ private:
 
   bool quit_on_close_ = false;
 

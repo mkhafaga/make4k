@@ -26,6 +26,10 @@ constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
 
+// The app's theme for the title bar: -1 until the app says (then the Windows
+// setting is used), else 0 light / 1 dark. See SetDarkTitleBar.
+static int g_dark_title_bar = -1;
+
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
 
@@ -272,7 +276,18 @@ void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
 }
 
+void Win32Window::SetDarkTitleBar(HWND const window, bool dark) {
+  g_dark_title_bar = dark ? 1 : 0;
+  UpdateTheme(window);
+}
+
 void Win32Window::UpdateTheme(HWND const window) {
+  if (g_dark_title_bar >= 0) {
+    BOOL enable_dark_mode = g_dark_title_bar == 1;
+    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &enable_dark_mode, sizeof(enable_dark_mode));
+    return;
+  }
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
