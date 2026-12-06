@@ -1,0 +1,61 @@
+import 'package:path/path.dart' as p;
+
+/// Longest side of a 4K result, landscape or portrait.
+const int target4K = 3840;
+
+/// Images above this size are scaled down before an AI pass. That keeps the
+/// 4x result at 7680 px or less (memory and time), and the step down to 3840
+/// afterwards still gives a supersampled, sharp image.
+const int maxAiInput = 1920;
+
+/// How many 4x AI passes an image with this longest side gets (0, 1 or 2).
+///
+/// - 3840 px or more: 0 (already 4K, resize only)
+/// - 960–3839 px: 1 (inputs above 1920 are scaled to 1920 first)
+/// - under 960 px: 2
+int planAiPasses(int longSide) {
+  var current = longSide;
+  var passes = 0;
+  while (current < target4K && passes < 2) {
+    if (current > maxAiInput) current = maxAiInput;
+    current *= 4;
+    passes++;
+  }
+  return passes;
+}
+
+/// Short description of the planned work, e.g. "4× AI" or "resize only".
+String describePlan(int passes) => switch (passes) {
+      0 => 'resize only',
+      1 => '4× AI',
+      _ => '2 × 4× AI',
+    };
+
+/// Size of the 4K result: the longest side becomes exactly [target4K].
+({int width, int height}) outputSize(int width, int height) {
+  if (width >= height) {
+    return (width: target4K, height: (height * target4K / width).round().clamp(1, target4K));
+  }
+  return (width: (width * target4K / height).round().clamp(1, target4K), height: target4K);
+}
+
+const _jpegExtensions = {'.jpg', '.jpeg', '.jfif', '.webp'};
+
+/// Photos stay JPEG (quality 95); anything with transparency, or that started
+/// lossless, is saved as PNG.
+bool saveAsJpeg(String inputPath, {required bool hasAlpha}) =>
+    !hasAlpha && _jpegExtensions.contains(p.extension(inputPath).toLowerCase());
+
+/// `photo.jpg` -> `photo_4K.jpg` next to the original, or `photo_4K (2).jpg`
+/// and so on if that already exists. Never returns an existing file.
+String uniqueOutputPath(String inputPath, {required bool jpeg, bool Function(String path)? exists}) {
+  final dir = p.dirname(inputPath);
+  final base = p.basenameWithoutExtension(inputPath);
+  final ext = jpeg ? '.jpg' : '.png';
+  final taken = exists ?? (String _) => false;
+  var candidate = p.join(dir, '${base}_4K$ext');
+  for (var i = 2; taken(candidate); i++) {
+    candidate = p.join(dir, '${base}_4K ($i)$ext');
+  }
+  return candidate;
+}

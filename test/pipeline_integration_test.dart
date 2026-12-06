@@ -1,0 +1,104 @@
+// End-to-end runs of the 4K pipeline on the real engine. Skipped without the
+// engine or a Vulkan GPU (for example on CI runners).
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:make4k/engine/engine_service.dart';
+import 'package:make4k/pipeline/upscale_pipeline.dart';
+import 'package:path/path.dart' as p;
+
+Future<void> main() async {
+  final engine = EngineService(engineDir: p.join(Directory.current.path, 'engine'));
+  final status = await engine.probe();
+  final skip = !engine.isInstalled
+      ? 'engine not downloaded (run tools/fetch_engine.ps1)'
+      : !status.ready
+          ? 'no Vulkan GPU on this machine'
+          : false;
+  final pipeline = UpscalePipeline(engine);
+
+  late Directory tmp;
+  setUp(() => tmp = Directory.systemTemp.createTempSync('make4k_pipe_'));
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  /// Writes a test picture with a gradient and shapes.
+  String makeImage(String name, int w, int h) {
+    final image = img.Image(width: w, height: h);
+    for (final px in image) {
+      px
+        ..r = 255 * px.x ~/ w
+        ..g = 255 * px.y ~/ h
+        ..b = 128;
+    }
+    img.fillCircle(image, x: w ~/ 2, y: h ~/ 2, radius: h ~/ 4, color: img.ColorRgb8(255, 255, 255));
+    final file = p.join(tmp.path, name);
+    File(file).writeAsBytesSync(name.endsWith('.png') ? img.encodePng(image) : img.encodeJpg(image));
+    return file;
+  }
+
+  ({int w, int h}) sizeOf(String file) {
+    final i = img.decodeImage(File(file).readAsBytesSync())!;
+    return (w: i.width, h: i.height);
+  }
+
+  Future<UpscaleResult> run(String file, {List<double>? progress, CancelToken? cancel}) =>
+      pipeline.run(
+        file,
+        model: UpscaleModel.photo,
+        gpuId: status.selected!.id,
+        onProgress: (stage, v) => progress?.add(v),
+        cancel: cancel,
+      );
+
+  const t = Timeout(Duration(minutes: 3));
+
+  test('tiny PNG: two AI passes, PNG out', () async {
+    final progress = <double>[];
+    final r = await run(makeImage('tiny.png', 64, 48), progress: progress);
+    expect(r.aiPasses, 2);
+    expect(p.basename(r.outputPath), 'tiny_4K.png');
+    expect(sizeOf(r.outputPath), (w: 3840, h: 2880));
+    expect(progress.first, 0);
+    expect(progress.last, 1);
+    for (var i = 1; i < progress.length; i++) {
+      expect(progress[i], greaterThanOrEqualTo(progress[i - 1]), reason: 'progress never goes back');
+    }
+  }, skip: skip, timeout: t);
+
+  test('720p JPEG: one AI pass, JPEG out at exactly 3840x2160', () async {
+    final r = await run(makeImage('hd.jpg', 1280, 720));
+    expect(r.aiPasses, 1);
+    expect(p.basename(r.outputPath), 'hd_4K.jpg');
+    expect(sizeOf(r.outputPath), (w: 3840, h: 2160));
+  }, skip: skip, timeout: t);
+
+  test('portrait 1440p: scaled to 1920 first, one pass, 2160x3840', () async {
+    final r = await run(makeImage('tall.jpg', 1440, 2560));
+    expect(r.aiPasses, 1);
+    expect(sizeOf(r.outputPath), (w: 2160, h: 3840));
+  }, skip: skip, timeout: t);
+
+  test('already larger than 4K: resized only', () async {
+    final r = await run(makeImage('huge.jpg', 5000, 2500));
+    expect(r.aiPasses, 0);
+    expect(sizeOf(r.outputPath), (w: 3840, h: 1920));
+  }, skip: skip, timeout: t);
+
+  test('never overwrites an earlier result', () async {
+    final src = makeImage('again.jpg', 1000, 750);
+    final first = await run(src);
+    final second = await run(src);
+    expect(p.basename(first.outputPath), 'again_4K.jpg');
+    expect(p.basename(second.outputPath), 'again_4K (2).jpg');
+  }, skip: skip, timeout: t);
+
+  test('cancel leaves no output', () async {
+    final src = makeImage('stop.jpg', 1280, 720);
+    final token = CancelToken();
+    final future = run(src, cancel: token);
+    token.cancel();
+    await expectLater(future, throwsA(isA<UpscaleCancelled>()));
+    expect(tmp.listSync().map((e) => p.basename(e.path)), isNot(contains(startsWith('stop_4K'))));
+  }, skip: skip, timeout: t);
+}

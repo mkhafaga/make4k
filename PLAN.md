@@ -26,7 +26,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 
 **S2.1 Upscale one image to 4K (MVP).** As a user, I get a sharp 4K version of any image whatever its size.
 - [ ] T: Read image size and apply EXIF rotation
-- [ ] T: Choose AI passes by size (≥3840: none · ≥960: 1×4× · smaller: 2×4×)
+- [ ] T: Choose AI passes by size (≥3840: none · ≥960: one 4× pass · smaller: two; inputs above 1920 px are scaled to 1920 before a pass)
 - [ ] T: High-quality final resize so the long side is exactly 3840 px
 - [ ] T: Save next to original as `name_4K.jpg/png`, never overwrite
 
