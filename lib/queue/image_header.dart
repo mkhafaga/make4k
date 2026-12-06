@@ -8,12 +8,9 @@ import 'package:path/path.dart' as p;
 import '../pipeline/image_ops.dart' show ImageDecodeException;
 
 /// File types the queue accepts.
-const supportedImageExtensions = {
-  '.jpg', '.jpeg', '.jfif', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff',
-};
+const supportedImageExtensions = {'.jpg', '.jpeg', '.jfif', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff'};
 
-bool isSupportedImage(String path) =>
-    supportedImageExtensions.contains(p.extension(path).toLowerCase());
+bool isSupportedImage(String path) => supportedImageExtensions.contains(p.extension(path).toLowerCase());
 
 // Enough for the header of almost any file; JPEG camera data can carry a
 // 64 KB thumbnail before the size marker.
@@ -50,5 +47,20 @@ const _headBytes = 512 * 1024;
     return (width: w, height: h);
   } on Object {
     return null; // truncated or damaged: caller retries with the whole file
+  }
+}
+
+/// The EXIF orientation tag of a JPEG (1 = upright, 2-8 = flipped or rotated),
+/// read from the file's header. Other formats, and JPEGs without the tag, give 1.
+int readExifOrientation(String path) {
+  final file = File(path).openSync();
+  try {
+    final head = file.readSync(math.min(file.lengthSync(), _headBytes));
+    if (img.findDecoderForData(head) is! img.JpegDecoder) return 1;
+    return img.decodeJpgExif(head)?.imageIfd.orientation ?? 1;
+  } on Object {
+    return 1; // damaged header: show it as stored
+  } finally {
+    file.closeSync();
   }
 }

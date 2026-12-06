@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:make4k/compare/compare_view.dart';
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/main.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
@@ -103,13 +105,15 @@ void main() {
       ..physicalSize = const Size(1100, 800)
       ..devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(Make4KApp(
-      engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
-      upscaler: upscaler,
-      host: host,
-      // Run file work inline: isolates don't advance under the test clock.
-      queue: QueueController(background: <R>(work) async => work()),
-    ));
+    await tester.pumpWidget(
+      Make4KApp(
+        engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
+        upscaler: upscaler,
+        host: host,
+        // Run file work inline: isolates don't advance under the test clock.
+        queue: QueueController(background: <R>(work) async => work()),
+      ),
+    );
     await tester.pump();
   }
 
@@ -208,6 +212,33 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
+  testWidgets('finished images offer Compare (button and thumbnail)', (tester) async {
+    host.nextPick = [makePng('a.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    expect(find.byTooltip('Compare'), findsNothing); // not before it's done
+
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Compare'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CompareView), findsOneWidget);
+    expect(find.text('Compare · a.png'), findsOneWidget);
+    // The fake upscaler wrote no file: the view says so instead of crashing.
+    expect(find.textContaining('may have been moved or deleted'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(CompareView), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('compare-thumbnail')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CompareView), findsOneWidget);
+    await tester.tap(find.byTooltip('Close (Esc)'));
+    await tester.pumpAndSettle();
+    expect(find.text('a.png'), findsOneWidget);
+  });
+
   testWidgets('Detail boost is on by default and can be turned off', (tester) async {
     host.nextPick = [makePng('a.png', 64, 48)];
     await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
@@ -293,10 +324,13 @@ void main() {
 
   group('engine status', () {
     testWidgets('shows the dedicated GPU in use', (tester) async {
-      await pumpApp(tester, status: EngineStatus.fromDevices(const [
-        GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
-        GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
-      ]));
+      await pumpApp(
+        tester,
+        status: EngineStatus.fromDevices(const [
+          GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
+          GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
+        ]),
+      );
       expect(find.text('AI runs on NVIDIA GeForce RTX 4070 Laptop GPU'), findsOneWidget);
     });
 

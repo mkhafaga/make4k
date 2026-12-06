@@ -77,7 +77,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: "Open folder" / "Show file" when done
 
 **S3.3 Before/after compare (v1.0).** As a user, I compare the original and the 4K result.
-- [ ] T: Split slider view with zoom/pan to 100%
+- [x] T: Split slider view with zoom/pan to 100% (Compare button or thumbnail click on finished images; wheel/keys/double-click zoom, Fit/100%, EXIF-upright original, checkerboard behind transparency)
 
 **S3.4 Settings (v1.0).** As a user, my choices are remembered.
 - [ ] T: Settings panel: model, shape, format (JPG/PNG), JPG quality, output folder

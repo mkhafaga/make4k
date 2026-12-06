@@ -1,6 +1,7 @@
 // Image work that runs in a background isolate (decode, rotate, resize, encode).
 // Everything here takes and returns plain values so it can cross isolates.
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -123,4 +124,34 @@ ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBo
   part.writeAsBytesSync(bytes, flush: true);
   part.renameSync(dst);
   return _dims(out);
+}
+
+/// Upright RGBA pixels of an image, for showing it on screen.
+typedef UprightPixels = ({int width, int height, int sourceWidth, int sourceHeight, Uint8List rgba});
+
+/// Decodes [src], applies its EXIF rotation and, when it is larger than
+/// [maxWidth] × [maxHeight], shrinks it to fit. Returns straight RGBA8 pixels.
+/// Used by the compare view for photos Flutter's own decoder might not turn
+/// upright.
+UprightPixels decodeUprightRgba(String src, {int? maxWidth, int? maxHeight}) {
+  var image = img.bakeOrientation(_read(src));
+  final sourceWidth = image.width, sourceHeight = image.height;
+  if (maxWidth != null && maxHeight != null && (image.width > maxWidth || image.height > maxHeight)) {
+    final scale = math.min(maxWidth / image.width, maxHeight / image.height);
+    image = _resize(
+      image,
+      (image.width * scale).round().clamp(1, maxWidth),
+      (image.height * scale).round().clamp(1, maxHeight),
+    );
+  }
+  if (image.hasPalette || image.format != img.Format.uint8 || image.numChannels != 4) {
+    image = image.convert(format: img.Format.uint8, numChannels: 4, alpha: 255);
+  }
+  return (
+    width: image.width,
+    height: image.height,
+    sourceWidth: sourceWidth,
+    sourceHeight: sourceHeight,
+    rgba: image.toUint8List(),
+  );
 }
