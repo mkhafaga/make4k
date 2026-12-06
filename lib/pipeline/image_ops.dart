@@ -8,19 +8,57 @@ import 'package:image/image.dart' as img;
 import 'detail_boost.dart';
 import 'upscale_plan.dart';
 
+/// An image Make4K can't read, with a short reason for the user.
 class ImageDecodeException implements Exception {
-  ImageDecodeException(this.path);
+  ImageDecodeException(this.path, [this.message = defaultMessage]);
+
+  static const defaultMessage = "Can't read this image (unsupported or damaged file)";
 
   final String path;
 
+  /// Shown in the queue, e.g. "Can't open the file: The system cannot find
+  /// the file specified."
+  final String message;
+
   @override
-  String toString() => 'Cannot read $path as an image (unsupported or damaged file).';
+  String toString() => '$message: $path';
 }
+
+/// The 4K image couldn't be written next to the original.
+class SaveException implements Exception {
+  SaveException(this.path, this.message);
+
+  /// Where the 4K image was going to be saved.
+  final String path;
+
+  /// Shown in the queue; names the folder.
+  final String message;
+
+  @override
+  String toString() => '$message ($path)';
+}
+
+/// The system's reason for a file error, e.g. "Access is denied."
+String osMessage(FileSystemException e) => (e.osError?.message ?? e.message).trim();
 
 typedef ImageDims = ({int width, int height, bool hasAlpha});
 
 img.Image _read(String path) {
   final image = img.decodeImage(File(path).readAsBytesSync());
+  if (image == null) throw ImageDecodeException(path);
+  return image;
+}
+
+/// Reads the original image. A file that is gone, locked or unreadable is an
+/// image error, not a save error (bug #31).
+img.Image _readOriginal(String path) {
+  final Uint8List bytes;
+  try {
+    bytes = File(path).readAsBytesSync();
+  } on FileSystemException catch (e) {
+    throw ImageDecodeException(path, "Can't open the file: ${osMessage(e)}");
+  }
+  final image = img.decodeImage(bytes);
   if (image == null) throw ImageDecodeException(path);
   return image;
 }
@@ -35,7 +73,7 @@ ImageDims _dims(img.Image i) => (width: i.width, height: i.height, hasAlpha: i.h
 /// [dstPng] gets the colours only and [alphaPng] the alpha channel as a
 /// greyscale PNG, which [saveFinal4K] scales and puts back.
 ImageDims decodeUpright(String src, String dstPng, {String? alphaPng}) {
-  var upright = img.bakeOrientation(_read(src));
+  var upright = img.bakeOrientation(_readOriginal(src));
   if (upright.hasAlpha && alphaPng != null) {
     if (upright.hasPalette || upright.format != img.Format.uint8 || upright.numChannels != 4) {
       upright = upright.convert(format: img.Format.uint8, numChannels: 4);
@@ -109,7 +147,8 @@ ImageDims resizeTo(String src, String dstPng, int width, int height) {
 /// Resizes [src] to 4K (longest side exactly 3840) and saves it to [dst] as
 /// JPEG (quality 95) or PNG, sharpened with [applyDetailBoost] when
 /// [detailBoost] is on. Writes to a temporary `.part` file first so a
-/// failure never leaves a half-written result.
+/// failure never leaves a half-written result. Throws [SaveException] when
+/// the file can't be written.
 ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBoost = false, String? alphaPng}) {
   final image = _read(src);
   final size = outputSize(image.width, image.height);
@@ -118,7 +157,16 @@ ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBo
   if (alphaPng != null) out = _withAlpha(out, alphaPng);
   final bytes = jpeg ? img.encodeJpg(out, quality: 95) : img.encodePng(out, level: 6);
   final part = File('$dst.part');
-  part.writeAsBytesSync(bytes, flush: true);
-  part.renameSync(dst);
+  try {
+    part.writeAsBytesSync(bytes, flush: true);
+    part.renameSync(dst);
+  } on FileSystemException catch (e) {
+    try {
+      if (part.existsSync()) part.deleteSync();
+    } on FileSystemException {
+      // Nothing more to do.
+    }
+    throw SaveException(dst, "Couldn't save the 4K image in ${File(dst).parent.path}: ${osMessage(e)}");
+  }
   return _dims(out);
 }

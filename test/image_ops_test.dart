@@ -29,6 +29,25 @@ void main() {
     expect(() => decodeUpright(path('fake.jpg'), path('x.png')), throwsA(isA<ImageDecodeException>()));
   });
 
+  test('decodeUpright reports a missing original as an image error, not a save error (bug #31)', () {
+    expect(
+      () => decodeUpright(path('gone.jpg'), path('x.png')),
+      throwsA(isA<ImageDecodeException>().having((e) => e.message, 'message', startsWith("Can't open the file: "))),
+    );
+  });
+
+  test('saveFinal4K reports a save error naming the folder, and leaves no .part file', () {
+    File(path('in.png')).writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
+    final folder = path('missing_folder');
+    expect(
+      () => saveFinal4K(path('in.png'), p.join(folder, 'out_4K.jpg'), jpeg: true),
+      throwsA(
+        isA<SaveException>().having((e) => e.message, 'message', startsWith("Couldn't save the 4K image in $folder: ")),
+      ),
+    );
+    expect(File(p.join(folder, 'out_4K.jpg.part')).existsSync(), isFalse);
+  });
+
   test('decodeUpright reports transparency', () {
     final png = img.Image(width: 8, height: 8, numChannels: 4);
     File(path('alpha.png')).writeAsBytesSync(img.encodePng(png));

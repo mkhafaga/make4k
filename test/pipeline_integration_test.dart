@@ -197,4 +197,15 @@ Future<void> main() async {
     expect(sizeOf(r.outputPath), (w: 3840, h: 1));
     expect(img.decodeImage(File(r.outputPath).readAsBytesSync())!.getPixel(1920, 0), img.ColorRgb8(200, 50, 50));
   }, skip: skip, timeout: t);
+
+  // Needs no GPU: the image is above 4K, so it would skip the AI.
+  test('a file deleted before its turn is reported as missing, not as a save error (bug #31)', () async {
+    final src = makeImage('vanish.jpg', 4000, 3000);
+    final q = QueueController();
+    await q.addPaths([src]);
+    File(src).deleteSync();
+    await q.start(pipeline, model: UpscaleModel.photo, gpuId: 0);
+    expect(q.items.single.state, QueueItemState.failed);
+    expect(q.items.single.error, startsWith("Can't open the file"));
+  }, timeout: t);
 }
