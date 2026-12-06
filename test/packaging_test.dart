@@ -28,6 +28,16 @@ void main() {
     }, skip: built ? false : 'build the app first');
   });
 
+  // The build never empties the Release folder and the script packages all of
+  // it, so it must start from an empty folder (#44).
+  test('package.ps1 empties the Release folder before building', () {
+    final script = File(p.join('tools', 'package.ps1')).readAsStringSync();
+    final clean = script.indexOf(r'Remove-Item -Recurse -Force $release');
+    final build = script.lastIndexOf('flutter build windows --release');
+    expect(clean, isNot(-1));
+    expect(clean, lessThan(build));
+  });
+
   group('installer script', () {
     final iss = File(p.join('installer', 'make4k.iss')).readAsStringSync();
 
