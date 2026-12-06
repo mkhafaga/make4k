@@ -1,6 +1,7 @@
 // Image work that runs in a background isolate (decode, rotate, resize, encode).
 // Everything here takes and returns plain values so it can cross isolates.
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -372,6 +373,53 @@ ImageDims saveFinal4K(
     throw SaveException(dst, describeSaveError(e, inOutputFolder: inOutputFolder), e.toString());
   }
   return _dims(out);
+}
+
+/// Upright RGBA pixels of an image, for showing it on screen.
+typedef UprightPixels = ({int width, int height, int sourceWidth, int sourceHeight, Uint8List rgba});
+
+/// Decodes [src], applies its EXIF rotation and, when it is larger than
+/// [maxWidth] × [maxHeight], shrinks it to fit. Returns RGBA8 pixels with
+/// premultiplied alpha, as Flutter's raw images expect.
+/// Used by the compare view for photos Flutter's own decoder might not turn
+/// upright. Decodes like [decodeUpright]: JPEGs much larger than 4K at reduced
+/// scale (the compare view never shows them above 4K), so a huge photo doesn't
+/// need gigabytes; the source size reported is still the full one.
+UprightPixels decodeUprightRgba(String src, {int? maxWidth, int? maxHeight}) {
+  final source = _readSource(src);
+  var image = img.bakeOrientation(source.image);
+  // As in decodeUpright: the full size, turned like the decoded image.
+  final swapped = (image.width >= image.height) != (source.width >= source.height);
+  final (sourceWidth, sourceHeight) = source.scale == 1
+      ? (image.width, image.height)
+      : swapped
+      ? (source.height, source.width)
+      : (source.width, source.height);
+  // As in decodeUpright: a 32-bit BMP whose fourth byte is always 0 is opaque.
+  if (source.bmp && image.hasAlpha) {
+    final rgba = _plain8Bit(image, alpha: true);
+    image = _alphaAll(rgba, 0) ? rgba.convert(numChannels: 3) : rgba;
+  }
+  if (maxWidth != null && maxHeight != null && (image.width > maxWidth || image.height > maxHeight)) {
+    final scale = math.min(maxWidth / image.width, maxHeight / image.height);
+    image = _resize(
+      image,
+      (image.width * scale).round().clamp(1, maxWidth),
+      (image.height * scale).round().clamp(1, maxHeight),
+    );
+  }
+  if (image.hasPalette || image.format != img.Format.uint8 || image.numChannels != 4) {
+    image = image.convert(format: img.Format.uint8, numChannels: 4, alpha: 255);
+  }
+  final rgba = image.toUint8List();
+  for (var i = 0; i < rgba.length; i += 4) {
+    final a = rgba[i + 3];
+    if (a == 255) continue;
+    rgba[i] = (rgba[i] * a + 127) ~/ 255;
+    rgba[i + 1] = (rgba[i + 1] * a + 127) ~/ 255;
+    rgba[i + 2] = (rgba[i + 2] * a + 127) ~/ 255;
+  }
+  return (width: image.width, height: image.height, sourceWidth: sourceWidth, sourceHeight: sourceHeight, rgba: rgba);
 }
 
 /// Picks the 4K result's name in [folder] (next to [inputPath] when null) and

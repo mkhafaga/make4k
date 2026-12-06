@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../compare/compare_view.dart';
 import '../pipeline/upscale_pipeline.dart';
 import '../pipeline/upscale_plan.dart';
 import 'queue_controller.dart';
@@ -109,6 +110,7 @@ class QueueList extends StatelessWidget {
           onCancel: controller.cancelCurrent,
           onShowInFolder: () => onShowInFolder(item.result!.outputPath),
           onOpen: () => onOpen(item.result!.outputPath),
+          onCompare: () => CompareView.open(context, originalPath: item.path, resultPath: item.result!.outputPath),
           onShowLog: onShowLog,
         );
       },
@@ -164,6 +166,7 @@ class QueueTile extends StatelessWidget {
     required this.onCancel,
     required this.onShowInFolder,
     required this.onOpen,
+    required this.onCompare,
     this.onShowLog,
   });
 
@@ -173,6 +176,9 @@ class QueueTile extends StatelessWidget {
   final VoidCallback onShowInFolder;
   final VoidCallback onOpen;
   final VoidCallback? onShowLog;
+
+  /// Opens the before/after view (finished images only).
+  final VoidCallback onCompare;
 
   @override
   Widget build(BuildContext context) {
@@ -195,7 +201,19 @@ class QueueTile extends StatelessWidget {
         padding: const EdgeInsets.all(8),
         child: Row(
           children: [
-            _Thumbnail(path: item.path),
+            if (state == QueueItemState.done)
+              Tooltip(
+                message: 'Compare with the original',
+                child: InkWell(
+                  key: const ValueKey('compare-thumbnail'),
+                  onTap: onCompare,
+                  borderRadius: BorderRadius.circular(8),
+                  mouseCursor: SystemMouseCursors.click,
+                  child: _Thumbnail(path: item.path),
+                ),
+              )
+            else
+              _Thumbnail(path: item.path),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -229,6 +247,7 @@ class QueueTile extends StatelessWidget {
                 icon: const Icon(Icons.stop_circle_outlined),
               )
             else if (state == QueueItemState.done) ...[
+              IconButton(tooltip: 'Compare', onPressed: onCompare, icon: const Icon(Icons.compare)),
               IconButton(tooltip: 'Open', onPressed: onOpen, icon: const Icon(Icons.open_in_new)),
               IconButton(tooltip: 'Show in folder', onPressed: onShowInFolder, icon: const Icon(Icons.folder_open)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),

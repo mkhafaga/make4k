@@ -71,3 +71,18 @@ const _headBytes = 512 * 1024;
     return (width: 0, height: 0, error: e is img.ImageException ? e.message : '$e');
   }
 }
+
+/// The EXIF orientation tag of a JPEG (1 = upright, 2-8 = flipped or rotated),
+/// read from the file's header. Other formats, and JPEGs without the tag, give 1.
+int readExifOrientation(String path) {
+  final file = File(path).openSync();
+  try {
+    final head = file.readSync(math.min(file.lengthSync(), _headBytes));
+    if (img.findDecoderForData(head) is! img.JpegDecoder) return 1;
+    return img.decodeJpgExif(head)?.imageIfd.orientation ?? 1;
+  } on Object {
+    return 1; // damaged header: show it as stored
+  } finally {
+    file.closeSync();
+  }
+}

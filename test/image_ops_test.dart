@@ -43,7 +43,11 @@ void main() {
       () => saveFinal4K(path('in.png'), p.join(folder, 'out_4K.jpg'), jpeg: true),
       throwsA(
         isA<SaveException>()
-            .having((e) => e.message, 'message', "Can't save the 4K image next to the original: the folder no longer exists")
+            .having(
+              (e) => e.message,
+              'message',
+              "Can't save the 4K image next to the original: the folder no longer exists",
+            )
             .having((e) => e.path, 'path', p.join(folder, 'out_4K.jpg')),
       ),
     );
@@ -122,5 +126,37 @@ void main() {
     final dims = saveFinal4K(path('in.png'), path('out_4K.png'), jpeg: false);
     expect((dims.width, dims.height), (1920, 3840));
     expect(img.decodePng(File(path('out_4K.png')).readAsBytesSync())!.height, 3840);
+  });
+
+  group('decodeUprightRgba (compare view)', () {
+    test('a rotated photo larger than 4K comes out upright, no larger than asked, with its full size', () {
+      // 7680 px long: decoded at half scale, as in decodeUpright.
+      final photo = img.Image(width: 7680, height: 200)..exif.imageIfd.orientation = 6;
+      File(path('big.jpg')).writeAsBytesSync(img.encodeJpg(photo, quality: 50));
+
+      final px = decodeUprightRgba(path('big.jpg'), maxWidth: 120, maxHeight: 3840);
+      expect((px.sourceWidth, px.sourceHeight), (200, 7680));
+      expect((px.width, px.height), (100, 3840));
+      expect(px.rgba.length, 100 * 3840 * 4);
+    });
+
+    test('a photo over the pixel limit is refused before its pixels are decoded', () {
+      // A real JPEG whose frame header claims 20000 x 20000 pixels.
+      final bytes = img.encodeJpg(img.Image(width: 16, height: 16)..exif.imageIfd.orientation = 6);
+      var sof = 2;
+      while (!(bytes[sof] == 0xFF && bytes[sof + 1] == 0xC0)) {
+        sof++;
+      }
+      bytes[sof + 5] = 20000 >> 8;
+      bytes[sof + 6] = 20000 & 0xFF;
+      bytes[sof + 7] = 20000 >> 8;
+      bytes[sof + 8] = 20000 & 0xFF;
+      File(path('huge.jpg')).writeAsBytesSync(bytes);
+
+      expect(
+        () => decodeUprightRgba(path('huge.jpg'), maxWidth: 3840, maxHeight: 3840),
+        throwsA(isA<ImageDecodeException>().having((e) => e.message, 'message', startsWith('Too large'))),
+      );
+    });
   });
 }
