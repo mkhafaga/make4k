@@ -82,6 +82,20 @@ EncodableList ShowOpenDialog(HWND owner, PickKind kind) {
   return paths;
 }
 
+// "C:\Windows\explorer.exe" (wherever Windows is installed), or "" if unknown.
+std::wstring ExplorerPath() {
+  wchar_t windows[MAX_PATH];
+  const UINT length = GetSystemWindowsDirectoryW(windows, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return L"";
+  }
+  std::wstring path(windows, length);
+  if (path.back() != L'\\') {
+    path += L'\\';
+  }
+  return path + L"explorer.exe";
+}
+
 // Opens a File Explorer window with |path| selected. Talks to the running
 // Explorer, so no new process is started from the app.
 bool ShowInFolder(const std::wstring& path) {
@@ -97,10 +111,17 @@ bool ShowInFolder(const std::wstring& path) {
 // Opens |path| with its default app. Started outside the app's job object
 // (see main.cpp) so the viewer stays open when Make4K closes.
 bool OpenWithDefaultApp(const std::wstring& path) {
-  std::wstring command = L"explorer.exe \"" + path + L"\"";
+  // Full path to the Windows folder's explorer.exe: a bare "explorer.exe" is
+  // searched for in the current directory first, which is the image folder
+  // when Make4K is started from Explorer's right-click menu (bug #67).
+  const std::wstring explorer = ExplorerPath();
+  if (explorer.empty()) {
+    return false;
+  }
+  std::wstring command = L"\"" + explorer + L"\" \"" + path + L"\"";
   STARTUPINFOW startup{sizeof(startup)};
   PROCESS_INFORMATION process{};
-  if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
+  if (!CreateProcessW(explorer.c_str(), command.data(), nullptr, nullptr, FALSE,
                       CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr, &startup,
                       &process)) {
     return false;
