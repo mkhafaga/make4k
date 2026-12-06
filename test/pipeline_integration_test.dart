@@ -175,4 +175,15 @@ Future<void> main() async {
     await expectLater(future, throwsA(isA<UpscaleCancelled>()));
     expect(tmp.listSync().map((e) => p.basename(e.path)), isNot(contains(startsWith('stop_4K'))));
   }, skip: skip, timeout: t);
+
+  // Needs no GPU: the image is above 4K, so it would skip the AI.
+  test('a file deleted before its turn is reported as missing, not as a save error (bug #31)', () async {
+    final src = makeImage('vanish.jpg', 4000, 3000);
+    final q = QueueController();
+    await q.addPaths([src]);
+    File(src).deleteSync();
+    await q.start(pipeline, model: UpscaleModel.photo, gpuId: 0);
+    expect(q.items.single.state, QueueItemState.failed);
+    expect(q.items.single.error, startsWith("Can't open the file"));
+  }, timeout: t);
 }
