@@ -112,6 +112,27 @@ void main() {
     expect(find.byType(CompareView), findsNothing);
   });
 
+  testWidgets("the main window's snack bar doesn't cover the view", (tester) async {
+    await pumpHost(tester, loader: await fakeLoader(tester));
+    final area = viewArea(tester);
+    // As after a run: a message with an action, which stays until dismissed.
+    tester
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .showSnackBar(
+          SnackBar(
+            content: const Text('1 image saved as 4K'),
+            action: SnackBarAction(label: 'Show', onPressed: () {}),
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(find.text('1 image saved as 4K'), findsNothing);
+    expect(viewArea(tester), area);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('1 image saved as 4K'), findsOneWidget, reason: 'still there on the main window');
+  });
+
   testWidgets('dragging near the divider moves it; elsewhere it pans', (tester) async {
     await pumpHost(tester, loader: await fakeLoader(tester));
     final area = viewArea(tester);

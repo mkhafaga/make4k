@@ -221,62 +221,66 @@ class CompareViewState extends State<CompareView> {
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
-      child: Scaffold(
-        backgroundColor: theme.colorScheme.surfaceContainerLowest,
-        appBar: AppBar(
-          leading: IconButton(
-            tooltip: 'Close (Esc)',
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          title: Text('Compare · ${p.basename(widget.originalPath)}', overflow: TextOverflow.ellipsis),
-          actions: [
-            if (loaded) ...[
-              IconButton(
-                tooltip: 'Zoom out (−)',
-                onPressed: () => zoomBy(1 / _keyStep),
-                icon: const Icon(Icons.zoom_out),
-              ),
-              SizedBox(
-                width: 56,
-                child: Text(
-                  t == null ? '' : '${(t.zoom(_dpr) * 100).round()}%',
-                  key: const ValueKey('zoom-level'),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: theme.textTheme.labelLarge,
+      // Its own messenger: the main window's messages (e.g. "1 image saved as
+      // 4K", which stays until dismissed) would otherwise cover the image.
+      child: ScaffoldMessenger(
+        child: Scaffold(
+          backgroundColor: theme.colorScheme.surfaceContainerLowest,
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Close (Esc)',
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            title: Text('Compare · ${p.basename(widget.originalPath)}', overflow: TextOverflow.ellipsis),
+            actions: [
+              if (loaded) ...[
+                IconButton(
+                  tooltip: 'Zoom out (−)',
+                  onPressed: () => zoomBy(1 / _keyStep),
+                  icon: const Icon(Icons.zoom_out),
                 ),
-              ),
-              IconButton(tooltip: 'Zoom in (+)', onPressed: () => zoomBy(_keyStep), icon: const Icon(Icons.zoom_in)),
-              const SizedBox(width: 8),
-              SegmentedButton<_Zoom>(
-                showSelectedIcon: false,
-                emptySelectionAllowed: true,
-                segments: const [
-                  ButtonSegment(value: _Zoom.fit, label: Text('Fit'), tooltip: 'Show the whole image (F)'),
-                  ButtonSegment(
-                    value: _Zoom.actual,
-                    label: Text('100%'),
-                    tooltip: 'One image pixel per screen pixel (1)',
+                SizedBox(
+                  width: 56,
+                  child: Text(
+                    t == null ? '' : '${(t.zoom(_dpr) * 100).round()}%',
+                    key: const ValueKey('zoom-level'),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: theme.textTheme.labelLarge,
                   ),
-                ],
-                selected: {?zoomMode},
-                onSelectionChanged: (s) {
-                  // Tapping the selected segment again empties the set: redo that zoom.
-                  final picked = s.isEmpty ? zoomMode : s.single;
-                  picked == _Zoom.actual ? actualPixels() : fit();
-                },
-              ),
-              const SizedBox(width: 12),
+                ),
+                IconButton(tooltip: 'Zoom in (+)', onPressed: () => zoomBy(_keyStep), icon: const Icon(Icons.zoom_in)),
+                const SizedBox(width: 8),
+                SegmentedButton<_Zoom>(
+                  showSelectedIcon: false,
+                  emptySelectionAllowed: true,
+                  segments: const [
+                    ButtonSegment(value: _Zoom.fit, label: Text('Fit'), tooltip: 'Show the whole image (F)'),
+                    ButtonSegment(
+                      value: _Zoom.actual,
+                      label: Text('100%'),
+                      tooltip: 'One image pixel per screen pixel (1)',
+                    ),
+                  ],
+                  selected: {?zoomMode},
+                  onSelectionChanged: (s) {
+                    // Tapping the selected segment again empties the set: redo that zoom.
+                    final picked = s.isEmpty ? zoomMode : s.single;
+                    picked == _Zoom.actual ? actualPixels() : fit();
+                  },
+                ),
+                const SizedBox(width: 12),
+              ],
             ],
-          ],
+          ),
+          body: _problem != null
+              ? _Problem(message: _problem!)
+              : !loaded
+              ? const Center(child: CircularProgressIndicator())
+              : LayoutBuilder(builder: (context, constraints) => _viewer(context, constraints.biggest)),
         ),
-        body: _problem != null
-            ? _Problem(message: _problem!)
-            : !loaded
-            ? const Center(child: CircularProgressIndicator())
-            : LayoutBuilder(builder: (context, constraints) => _viewer(context, constraints.biggest)),
       ),
     );
   }
