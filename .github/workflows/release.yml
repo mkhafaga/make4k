@@ -1,0 +1,79 @@
+name: Release
+
+# Pushing a tag like v1.2.3 (matching "version: 1.2.3+N" in pubspec.yaml) builds, tests and packages Make4K and
+# publishes a GitHub Release with the installer, the portable zip and SHA256SUMS.txt. Tags with a hyphen
+# (v1.2.3-beta.1) become pre-releases. Run it by hand (workflow_dispatch) for a dry run: same build and
+# packaging, files uploaded as a workflow artifact, no release.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write  # gh release create
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      # Only set for tag pushes; release_check.ps1 skips the tag check when it is empty.
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Fail fast, before the long build, if the tag and pubspec.yaml disagree.
+      - name: Check the tag matches pubspec.yaml
+        if: env.RELEASE_TAG != ''
+        shell: pwsh
+        run: ./tools/release_check.ps1 -Tag $env:RELEASE_TAG
+
+      - uses: ./.github/actions/build-and-test
+
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed ($LASTEXITCODE)" }
+          }
+
+      - name: Package installer and portable zip
+        shell: pwsh
+        run: ./tools/package.ps1 -SkipBuild
+
+      - name: Checksums and release notes
+        id: meta
+        shell: pwsh
+        run: ./tools/release_check.ps1 -Tag $env:RELEASE_TAG -DistDir dist -NotesFile dist/release-notes.md
+
+      - name: Upload files (dry run)
+        if: env.RELEASE_TAG == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: make4k-${{ steps.meta.outputs.version }}-release
+          path: |
+            dist/Make4K-*-setup.exe
+            dist/Make4K-*-portable.zip
+            dist/SHA256SUMS.txt
+            dist/release-notes.md
+          retention-days: 7
+
+      - name: Create GitHub Release
+        if: env.RELEASE_TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          $files = "dist/Make4K-$env:VERSION-setup.exe", "dist/Make4K-$env:VERSION-portable.zip", 'dist/SHA256SUMS.txt'
+          $flags = @('--verify-tag', '--generate-notes', '--notes-file', 'dist/release-notes.md')
+          if ($env:PRERELEASE -eq 'true') { $flags += '--prerelease' } else { $flags += '--latest' }
+          gh release create $env:RELEASE_TAG @files --title "Make4K $($env:RELEASE_TAG.Substring(1))" @flags
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
