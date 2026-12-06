@@ -144,6 +144,16 @@ class CancelToken {
 
 const _lenientUtf8 = Utf8Codec(allowMalformed: true);
 
+/// Exit codes of crashed Windows programs are NTSTATUS values such as
+/// 0xC0000005 (access violation); those read better in hex.
+String describeExitCode(int code) =>
+    code < -0xFFFF ? '0x${(code & 0xFFFFFFFF).toRadixString(16).toUpperCase().padLeft(8, '0')}' : '$code';
+
+/// Tile size for a retry after the engine failed: the smallest the engine
+/// picks by itself (its automatic choice is 32 to 200 px by GPU memory), so it
+/// needs the least GPU memory, at some cost in speed.
+const safeTileSize = 32;
+
 /// Runs the bundled realesrgan-ncnn-vulkan executable.
 class EngineService {
   // Absolute: the engine runs with its own folder as working directory, so a
@@ -155,6 +165,10 @@ class EngineService {
       p.join(p.dirname(Platform.resolvedExecutable), 'engine');
 
   final String engineDir;
+
+  /// Called with each engine process right after it starts. For tests that
+  /// need to kill the engine mid-run, as a crash would.
+  void Function(Process process)? onEngineStarted;
 
   String get exePath => p.join(engineDir, 'realesrgan-ncnn-vulkan.exe');
   String get modelsDir => p.join(engineDir, 'models');
@@ -229,6 +243,7 @@ class EngineService {
     );
     cancel?._onCancel = () => process.kill();
     if (cancel?.isCancelled ?? false) process.kill(); // cancelled while starting
+    onEngineStarted?.call(process);
 
     final log = StringBuffer();
     void onLine(String line) {
@@ -252,9 +267,25 @@ class EngineService {
       _deleteQuietly(output);
       throw UpscaleCancelled();
     }
-    if (exitCode != 0 || !File(output).existsSync()) {
+    final text = log.toString();
+    // ncnn reports a full GPU but may still exit with 0 and write a black or
+    // partial image, so its messages decide too.
+    final outOfMemory = RegExp(r'vkAllocateMemory failed|out of (device )?memory', caseSensitive: false)
+        .hasMatch(text);
+    if (exitCode != 0 || outOfMemory) {
       _deleteQuietly(output);
-      throw EngineException('AI engine failed (exit code $exitCode)', _tail(log.toString()));
+      throw EngineException(
+        outOfMemory
+            ? 'The graphics card ran out of memory'
+            : 'AI engine failed (exit code ${describeExitCode(exitCode)})',
+        _tail(text),
+      );
+    }
+    // The engine also exits with 0 when it can't write the result ("encode
+    // image failed"), leaving no file or an empty one.
+    if (!_hasContent(output)) {
+      _deleteQuietly(output);
+      throw EngineException('AI engine produced no image: ${_lastLine(text) ?? 'no output written'}', _tail(text));
     }
     onProgress?.call(1.0);
   }
@@ -308,9 +339,15 @@ class EngineService {
       _deleteQuietly(output);
       throw UpscaleCancelled();
     }
-    if (exitCode != 0 || !File(output).existsSync()) {
+    if (exitCode != 0) {
       _deleteQuietly(output);
-      throw EngineException('Face restoration failed (exit code $exitCode)', _tail(log.toString()));
+      throw EngineException('Face restoration failed (exit code ${describeExitCode(exitCode)})', _tail(log.toString()));
+    }
+    if (!_hasContent(output)) {
+      _deleteQuietly(output);
+      throw EngineException(
+          'Face restoration produced no image: ${_lastLine(log.toString()) ?? 'no output written'}',
+          _tail(log.toString()));
     }
     return restored;
   }
@@ -322,6 +359,21 @@ class EngineService {
     } on FileSystemException {
       // Best effort.
     }
+  }
+
+  /// True when [path] exists and is not empty.
+  static bool _hasContent(String path) {
+    try {
+      return File(path).lengthSync() > 0;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Last non-blank line of [text], or null if there is none.
+  static String? _lastLine(String text) {
+    final lines = text.split(RegExp(r'\r?\n')).map((l) => l.trim()).where((l) => l.isNotEmpty);
+    return lines.isEmpty ? null : lines.last;
   }
 
   static String _tail(String text, [int lines = 8]) {

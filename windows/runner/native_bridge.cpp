@@ -12,6 +12,11 @@
 
 #include "utils.h"
 
+// FLUTTER_VERSION (pubspec "version", e.g. "1.2.0+3") is set by runner/CMakeLists.txt.
+#ifndef FLUTTER_VERSION
+#define FLUTTER_VERSION ""
+#endif
+
 using flutter::EncodableList;
 using flutter::EncodableValue;
 using Microsoft::WRL::ComPtr;
@@ -21,8 +26,11 @@ namespace {
 constexpr wchar_t kImagePatterns[] =
     L"*.jpg;*.jpeg;*.jfif;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff";
 
+enum class PickKind { kImages, kFolders, kOutputFolder };
+
 // Shows the Windows open dialog. Returns the chosen paths (empty if cancelled).
-EncodableList ShowOpenDialog(HWND owner, bool folders) {
+// kOutputFolder picks a single folder to save results in.
+EncodableList ShowOpenDialog(HWND owner, PickKind kind) {
   EncodableList paths;
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
@@ -32,11 +40,15 @@ EncodableList ShowOpenDialog(HWND owner, bool folders) {
 
   DWORD options = 0;
   dialog->GetOptions(&options);
-  options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_ALLOWMULTISELECT;
-  if (folders) {
+  options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+  if (kind == PickKind::kOutputFolder) {
     options |= FOS_PICKFOLDERS;
+    dialog->SetTitle(L"Choose where to save 4K images");
+  } else if (kind == PickKind::kFolders) {
+    options |= FOS_PICKFOLDERS | FOS_ALLOWMULTISELECT;
     dialog->SetTitle(L"Add folders of images");
   } else {
+    options |= FOS_ALLOWMULTISELECT;
     options |= FOS_FILEMUSTEXIST;
     dialog->SetTitle(L"Add images");
     const COMDLG_FILTERSPEC filters[] = {
@@ -118,9 +130,15 @@ NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window)
       [this](const flutter::MethodCall<EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
         const std::string& method = call.method_name();
-        if (method == "pickImages" || method == "pickFolders") {
+        if (method == "pickImages") {
           result->Success(
-              EncodableValue(ShowOpenDialog(window_, method == "pickFolders")));
+              EncodableValue(ShowOpenDialog(window_, PickKind::kImages)));
+        } else if (method == "pickFolders") {
+          result->Success(
+              EncodableValue(ShowOpenDialog(window_, PickKind::kFolders)));
+        } else if (method == "pickOutputFolder") {
+          result->Success(
+              EncodableValue(ShowOpenDialog(window_, PickKind::kOutputFolder)));
         } else if (method == "showInFolder" || method == "openFile") {
           const auto* path = std::get_if<std::string>(call.arguments());
           if (!path) {
@@ -131,6 +149,17 @@ NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window)
           const bool ok = method == "showInFolder" ? ShowInFolder(wide)
                                                    : OpenWithDefaultApp(wide);
           result->Success(EncodableValue(ok));
+        } else if (method == "openFilesReady") {
+          // Dart listens now: hand over what came in during startup.
+          dart_ready_ = true;
+          if (!pending_paths_.empty()) {
+            channel_->InvokeMethod("filesOpened", std::make_unique<EncodableValue>(
+                                                     std::move(pending_paths_)));
+            pending_paths_.clear();
+          }
+          result->Success();
+        } else if (method == "appVersion") {
+          result->Success(EncodableValue(std::string(FLUTTER_VERSION)));
         } else {
           result->NotImplemented();
         }
@@ -154,4 +183,17 @@ void NativeBridge::HandleDropFiles(HDROP drop) {
     channel_->InvokeMethod("filesDropped",
                            std::make_unique<EncodableValue>(paths));
   }
+}
+
+void NativeBridge::OpenFiles(const std::vector<std::wstring>& paths) {
+  EncodableList utf8;
+  for (const auto& path : paths) {
+    utf8.emplace_back(Utf8FromUtf16(path.c_str()));
+  }
+  if (utf8.empty()) return;  // just "bring Make4K to the front"
+  if (!dart_ready_) {
+    pending_paths_.insert(pending_paths_.end(), utf8.begin(), utf8.end());
+    return;
+  }
+  channel_->InvokeMethod("filesOpened", std::make_unique<EncodableValue>(utf8));
 }

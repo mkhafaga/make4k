@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/pipeline/image_ops.dart';
+import 'package:make4k/queue/failure_log.dart';
 import 'package:make4k/queue/image_header.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
@@ -91,11 +93,52 @@ void main() {
       expect(q.items, hasLength(1));
     });
 
+    // S4.3: files from Explorer's right-click arrive while an earlier add is
+    // still listing a folder in the background; nothing may be listed twice.
+    test('an add that finishes while a folder is still being listed is not repeated', () async {
+      final inFolder = write('album/a.png', png);
+      final listing = Completer<void>();
+      var calls = 0;
+      final q = QueueController(
+        background: <R>(work) async {
+          // Hold back only the first job: listing the folder.
+          if (calls++ == 0) await listing.future;
+          return work();
+        },
+      );
+      final slow = q.addPaths([p.join(tmp.path, 'album')]);
+      final quick = await q.addPaths([inFolder]);
+      expect(quick.added, 1);
+      listing.complete();
+      expect(await slow, (added: 0, notImages: 0, duplicates: 1));
+      expect(q.items, hasLength(1));
+    });
+
     test('damaged images are listed as unreadable', () async {
       final q = QueueController();
       await q.addPaths([write('broken.jpg', 'not really'.codeUnits)]);
       expect(q.items.single.state, QueueItemState.unreadable);
       expect(q.items.single.error, isNotNull);
+    });
+
+    test('odd files are listed with their reason, and logged', () async {
+      final log = FailureLog(p.join(tmp.path, 'logs', 'make4k.log'));
+      final q = QueueController(log: log);
+      final heic = [0, 0, 0, 24, ...'ftypheic'.codeUnits, 0, 0, 0, 0, ...'mif1heic'.codeUnits];
+      write('photos/IMG_1.HEIC', heic);
+      write('photos/empty.jpg', []);
+      write('photos/ok.png', png);
+      final r = await q.addPaths([p.join(tmp.path, 'photos')]);
+      expect(r.added, 3, reason: 'HEIC files are listed, to explain why they are skipped');
+      final byName = {for (final i in q.items) i.name: i};
+      expect(byName['IMG_1.HEIC']!.state, QueueItemState.unreadable);
+      expect(byName['IMG_1.HEIC']!.error, contains("HEIC photos aren't supported"));
+      expect(byName['empty.jpg']!.error, 'The file is empty (0 bytes)');
+      expect(byName['ok.png']!.state, QueueItemState.ready);
+      final lines = File(log.path).readAsLinesSync();
+      expect(lines, hasLength(2));
+      expect(lines.any((l) => l.contains('IMG_1.HEIC') && l.contains('HEIC photos')), isTrue);
+      expect(lines.any((l) => l.contains('empty.jpg') && l.contains('The file is empty')), isTrue);
     });
 
     test('remove and clear notify listeners', () async {

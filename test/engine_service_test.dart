@@ -90,4 +90,11 @@ void main() {
       expect(EngineStatus.missing().ready, isFalse);
     });
   });
+
+  test('describeExitCode shows Windows crash codes in hex', () {
+    expect(describeExitCode(1), '1');
+    expect(describeExitCode(-1), '-1');
+    expect(describeExitCode(-1073741819), '0xC0000005');
+    expect(describeExitCode(-1073741571), '0xC00000FD');
+  });
 }

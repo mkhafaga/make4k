@@ -10,56 +10,67 @@ import 'queue_controller.dart';
 
 /// Shown while the queue is empty: where to drop images.
 class DropZone extends StatelessWidget {
-  const DropZone({super.key, required this.onAddImages, required this.onAddFolders});
+  const DropZone({
+    super.key,
+    required this.onAddImages,
+    required this.onAddFolders,
+    this.destination = 'next to the original',
+  });
 
   final VoidCallback onAddImages;
   final VoidCallback onAddFolders;
+
+  /// Where results are saved, e.g. "next to the original" or "in D:K".
+  final String destination;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // Scrolls when the window is too short for the whole card.
     return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 560),
-        margin: const EdgeInsets.all(24),
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: scheme.outlineVariant, width: 2),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.add_photo_alternate_outlined, size: 72, color: scheme.primary),
-            const SizedBox(height: 16),
-            Text('Drop images or folders here', style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text(
-              'Each one is upscaled with AI and saved as 4K next to the original.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.icon(
-                  onPressed: onAddImages,
-                  icon: const Icon(Icons.image_outlined),
-                  label: const Text('Add images'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onAddFolders,
-                  icon: const Icon(Icons.folder_outlined),
-                  label: const Text('Add folder'),
-                ),
-              ],
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 560),
+          margin: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: scheme.outlineVariant, width: 2),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_photo_alternate_outlined, size: 72, color: scheme.primary),
+              const SizedBox(height: 16),
+              Text('Drop images or folders here', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text(
+                'Each one is upscaled with AI and saved as 4K $destination.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: onAddImages,
+                    icon: const Icon(Icons.image_outlined),
+                    label: const Text('Add images'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: onAddFolders,
+                    icon: const Icon(Icons.folder_outlined),
+                    label: const Text('Add folder'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -68,11 +79,20 @@ class DropZone extends StatelessWidget {
 
 /// The queued images.
 class QueueList extends StatelessWidget {
-  const QueueList({super.key, required this.controller, required this.onShowInFolder, required this.onOpen});
+  const QueueList({
+    super.key,
+    required this.controller,
+    required this.onShowInFolder,
+    required this.onOpen,
+    this.onShowLog,
+  });
 
   final QueueController controller;
   final void Function(String path) onShowInFolder;
   final void Function(String path) onOpen;
+
+  /// Opens the failure log; offered on images that failed.
+  final VoidCallback? onShowLog;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +111,7 @@ class QueueList extends StatelessWidget {
           onShowInFolder: () => onShowInFolder(item.result!.outputPath),
           onOpen: () => onOpen(item.result!.outputPath),
           onCompare: () => CompareView.open(context, originalPath: item.path, resultPath: item.result!.outputPath),
+          onShowLog: onShowLog,
         );
       },
     );
@@ -128,7 +149,8 @@ String describeItem(QueueItem item) {
         1 => ' · 1 face restored',
         final n => ' · $n faces restored',
       };
-      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}$faces';
+      final note = r.note == null ? '' : ' · ${r.note}';
+      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}$faces$note';
     case QueueItemState.failed:
       return item.error ?? 'Failed';
     case QueueItemState.cancelled:
@@ -145,6 +167,7 @@ class QueueTile extends StatelessWidget {
     required this.onShowInFolder,
     required this.onOpen,
     required this.onCompare,
+    this.onShowLog,
   });
 
   final QueueItem item;
@@ -152,6 +175,7 @@ class QueueTile extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onShowInFolder;
   final VoidCallback onOpen;
+  final VoidCallback? onShowLog;
 
   /// Opens the before/after view (finished images only).
   final VoidCallback onCompare;
@@ -227,8 +251,11 @@ class QueueTile extends StatelessWidget {
               IconButton(tooltip: 'Open', onPressed: onOpen, icon: const Icon(Icons.open_in_new)),
               IconButton(tooltip: 'Show in folder', onPressed: onShowInFolder, icon: const Icon(Icons.folder_open)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
-            ] else
+            ] else ...[
+              if (isError && onShowLog != null)
+                IconButton(tooltip: 'Show log', onPressed: onShowLog, icon: const Icon(Icons.description_outlined)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
+            ],
           ],
         ),
       ),

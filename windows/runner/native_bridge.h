@@ -7,12 +7,18 @@
 #include <windows.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 // Windows features the app needs without plugins (the project lives on an
 // exFAT drive, where Flutter can't create the links plugins require):
 //  - files and folders dropped from File Explorer -> Dart "filesDropped"
-//  - Dart "pickImages" / "pickFolders" -> the standard Windows open dialog
+//  - files sent by a second Make4K process (Explorer's right-click "Make 4K")
+//    -> Dart "filesOpened", held until Dart calls "openFilesReady"
+//  - Dart "pickImages" / "pickFolders" / "pickOutputFolder" -> the standard
+//    Windows open dialog
 //  - Dart "showInFolder" / "openFile" -> File Explorer / the default app
+//  - Dart "appVersion" -> the pubspec version this build was made from
 // Channel: "make4k/native".
 class NativeBridge {
  public:
@@ -21,8 +27,16 @@ class NativeBridge {
   // Call for WM_DROPFILES. Takes ownership of |drop| and releases it.
   void HandleDropFiles(HDROP drop);
 
+  // Paths forwarded by another Make4K process (see single_instance.h).
+  void OpenFiles(const std::vector<std::wstring>& paths);
+
  private:
   HWND window_;
+
+  // Paths that arrived before Dart was listening. They can come while the app
+  // is still starting, before Dart has a handler for the channel.
+  bool dart_ready_ = false;
+  flutter::EncodableList pending_paths_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
 };
 

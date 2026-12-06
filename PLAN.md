@@ -31,6 +31,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: Save next to original as `name_4K.jpg/png`, never overwrite
 
 **S2.2 Output shape options (v1.0).** As a user, I choose how non-16:9 images become 4K.
+(The choice belongs in the S3.4 Settings dialog and must be remembered there too.)
 - [ ] T: Long side 3840 (keep shape, default)
 - [ ] T: Fit 3840×2160 with blurred background
 - [ ] T: Fill 3840×2160 with centred crop
@@ -40,10 +41,10 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [x] T: Photo (`realesrgan-x4plus`) and Art/anime (`realesrgan-x4plus-anime`) options (done with S2.6's picker)
 
 **S2.4 Robustness (v1.0).** As a user, odd images don't crash the app.
-- [ ] T: Keep transparency for PNGs
-- [ ] T: Tile very large images to avoid GPU out-of-memory
-- [ ] T: Clear per-image error messages + log file
-- [ ] T: Unsupported formats (webp/heic) handled or reported
+- [x] T: Keep transparency for PNGs (done in bug #27; also 16-bit, greyscale+alpha and palette PNGs)
+- [x] T: Tile very large images to avoid GPU out-of-memory (engine input is capped at 1920 px and tiled automatically; a failed AI pass is retried once with 32 px tiles; images over 4K are scaled down while decoding, big JPEGs at reduced scale)
+- [x] T: Clear per-image error messages + log file (`%LOCALAPPDATA%\Make4K\logs\make4k.log`, rotated at 1 MB; "Show log" on failed images)
+- [x] T: Unsupported formats (webp/heic) handled or reported (WebP, CMYK JPEG, animated GIF/WebP as first frame with a note; HEIC/AVIF listed as "not supported yet")
 
 **S2.5 Detail boost (v1.0).** As a user, my 4K images look crisp, not soft or waxy.
 - [x] T: Light sharpening (unsharp mask) after the final resize, tuned on photos and art
@@ -80,8 +81,13 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [x] T: Split slider view with zoom/pan to 100% (Compare button or thumbnail click on finished images; wheel/keys/double-click zoom, Fit/100%, EXIF-upright original, checkerboard behind transparency)
 
 **S3.4 Settings (v1.0).** As a user, my choices are remembered.
-- [ ] T: Settings panel: model, shape, format (JPG/PNG), JPG quality, output folder
-- [ ] T: Persist settings between launches
+- [x] T: Settings panel: model, shape, format (JPG/PNG), JPG quality, output folder (gear button opens a dialog
+  with format: Same as original / JPEG / PNG, JPEG quality 60-100 and output folder; model, Detail boost and
+  Restore faces stay in the bottom bar. Shape is left out until S2.2 is built: add it to the dialog and to
+  AppSettings then)
+- [x] T: Persist settings between launches (%APPDATA%\Make4K\settings.json, written atomically, defaults on a
+  missing or corrupt file; window size, position and maximized state in window.json beside it, saved by the
+  Windows runner)
 
 **S3.5 App look (v1.0).**
 - [ ] T: App icon, light/dark theme, window title and about box
@@ -89,14 +95,18 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 ## E4. Packaging & release (v1.0)
 
 **S4.1 Installable app.** As a user, I install Make4K like any Windows app.
-- [ ] T: Installer (Inno Setup) + portable zip
-- [ ] T: Version number shown in the app
+- [x] T: Installer (Inno Setup) + portable zip (per-user, no admin; `tools/package.ps1`; VC++ runtime app-local)
+- [x] T: Version number shown in the app (About button and title tooltip, from the pubspec version via the runner)
 
 **S4.2 Release automation.** As a developer, tagging a version publishes a release.
-- [ ] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release
+- [x] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release (plus SHA256SUMS.txt; manual run is a dry run)
 
 **S4.3 Explorer right-click "Make 4K" (optional).** As a user, I can upscale without opening the app.
-- [ ] T: Installer registers a per-user context-menu entry that opens the app with the files
+- [x] T: Installer registers a per-user context-menu entry that opens the app with the files (optional task, ticked
+  by default; HKCU `SystemFileAssociations` for every supported image type and `Directory`; classic verb, so on
+  Windows 11 it is under "Show more options": a top-level entry needs a packaged IExplorerCommand, out of scope.
+  Make4K became single-instance so a multi-selection, one process per file, lands in one window as one batch.
+  Files are only added to the list; the user presses Make 4K)
 
 ## E5. Android version (Later)
 
