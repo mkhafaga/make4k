@@ -36,13 +36,15 @@ void main() {
     );
   });
 
-  test('saveFinal4K reports a save error naming the folder, and leaves no .part file', () {
+  test('saveFinal4K reports a save error with its cause, and leaves no .part file', () {
     File(path('in.png')).writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
     final folder = path('missing_folder');
     expect(
       () => saveFinal4K(path('in.png'), p.join(folder, 'out_4K.jpg'), jpeg: true),
       throwsA(
-        isA<SaveException>().having((e) => e.message, 'message', startsWith("Couldn't save the 4K image in $folder: ")),
+        isA<SaveException>()
+            .having((e) => e.message, 'message', "Can't save the 4K image next to the original: the folder no longer exists")
+            .having((e) => e.path, 'path', p.join(folder, 'out_4K.jpg')),
       ),
     );
     expect(File(p.join(folder, 'out_4K.jpg.part')).existsSync(), isFalse);

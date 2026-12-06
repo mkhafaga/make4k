@@ -70,10 +70,10 @@ int planAiPassesFor(int width, int height) {
 
 /// Short description of the planned work, e.g. "4× AI" or "resize only".
 String describePlan(int passes) => switch (passes) {
-      0 => 'resize only',
-      1 => '4× AI',
-      _ => '2 × 4× AI',
-    };
+  0 => 'resize only',
+  1 => '4× AI',
+  _ => '2 × 4× AI',
+};
 
 /// Size of the 4K result: the longest side becomes exactly [target4K].
 ({int width, int height}) outputSize(int width, int height) {

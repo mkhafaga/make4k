@@ -111,14 +111,8 @@ void main() {
     });
 
     test('never reuses an existing name', () {
-      final existing = {
-        p.join('C:', 'pics', 'beach_4K.jpg'),
-        p.join('C:', 'pics', 'beach_4K (2).jpg'),
-      };
-      expect(
-        uniqueOutputPath(input, jpeg: true, exists: existing.contains),
-        p.join('C:', 'pics', 'beach_4K (3).jpg'),
-      );
+      final existing = {p.join('C:', 'pics', 'beach_4K.jpg'), p.join('C:', 'pics', 'beach_4K (2).jpg')};
+      expect(uniqueOutputPath(input, jpeg: true, exists: existing.contains), p.join('C:', 'pics', 'beach_4K (3).jpg'));
     });
   });
 }

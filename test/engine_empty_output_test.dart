@@ -8,7 +8,9 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
+import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:path/path.dart' as p;
 
 // Writes an empty file where the output should go (-o for the engine, third
@@ -20,6 +22,9 @@ void main(List<String> args) {
   final o = args.indexOf('-o');
   final output = o >= 0 ? args[o + 1] : args[2];
   File(output).writeAsBytesSync(const []);
+  // Each call is recorded, for the retry test.
+  File('${File(Platform.resolvedExecutable).parent.path}/calls.txt')
+      .writeAsStringSync('${args.join(' ')}\n', mode: FileMode.append);
   stderr.writeln('[0 Fake GPU]  queueC=1[1]  queueG=0[1]  queueT=2[1]');
   stderr.writeln('encode image failed');
   exitCode = 0;
@@ -69,5 +74,20 @@ void main() {
       throwsA(isA<EngineException>().having((e) => e.message, 'message', contains('encode image failed'))),
     );
     expect(File(output).existsSync(), isFalse, reason: 'the empty file is removed');
+  });
+
+  test('the pipeline retries an empty result once with small tiles, then reports it', () async {
+    final calls = File(p.join(dir.path, 'calls.txt'));
+    if (calls.existsSync()) calls.deleteSync();
+    final src = p.join(dir.path, 'small.png');
+    File(src).writeAsBytesSync(img.encodePng(img.Image(width: 64, height: 48)));
+    await expectLater(
+      UpscalePipeline(engine).run(src, model: UpscaleModel.photo, gpuId: 0),
+      throwsA(isA<EngineException>().having((e) => e.message, 'message', contains('produced no image'))),
+    );
+    final lines = calls.readAsLinesSync();
+    expect(lines, hasLength(2));
+    expect(lines.last, contains('-t $safeTileSize'));
+    expect(File(p.join(dir.path, 'small_4K.png')).existsSync(), isFalse);
   });
 }

@@ -72,11 +72,15 @@ class QueueList extends StatelessWidget {
     required this.controller,
     required this.onShowInFolder,
     required this.onOpen,
+    this.onShowLog,
   });
 
   final QueueController controller;
   final void Function(String path) onShowInFolder;
   final void Function(String path) onOpen;
+
+  /// Opens the failure log; offered on images that failed.
+  final VoidCallback? onShowLog;
 
   @override
   Widget build(BuildContext context) {
@@ -94,6 +98,7 @@ class QueueList extends StatelessWidget {
           onCancel: controller.cancelCurrent,
           onShowInFolder: () => onShowInFolder(item.result!.outputPath),
           onOpen: () => onOpen(item.result!.outputPath),
+          onShowLog: onShowLog,
         );
       },
     );
@@ -131,7 +136,8 @@ String describeItem(QueueItem item) {
         1 => ' · 1 face restored',
         final n => ' · $n faces restored',
       };
-      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}$faces';
+      final note = r.note == null ? '' : ' · ${r.note}';
+      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}$faces$note';
     case QueueItemState.failed:
       return item.error ?? 'Failed';
     case QueueItemState.cancelled:
@@ -147,6 +153,7 @@ class QueueTile extends StatelessWidget {
     required this.onCancel,
     required this.onShowInFolder,
     required this.onOpen,
+    this.onShowLog,
   });
 
   final QueueItem item;
@@ -154,6 +161,7 @@ class QueueTile extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onShowInFolder;
   final VoidCallback onOpen;
+  final VoidCallback? onShowLog;
 
   @override
   Widget build(BuildContext context) {
@@ -193,36 +201,37 @@ class QueueTile extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     describeItem(item),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: isError ? scheme.error : scheme.onSurfaceVariant,
-                    ),
+                    style: theme.textTheme.bodySmall?.copyWith(color: isError ? scheme.error : scheme.onSurfaceVariant),
                   ),
                   if (working) ...[
                     const SizedBox(height: 8),
-                    LinearProgressIndicator(
-                      value: item.progress,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
+                    LinearProgressIndicator(value: item.progress, borderRadius: BorderRadius.circular(4)),
                   ],
                 ],
               ),
             ),
             const SizedBox(width: 8),
             if (working)
-              IconButton(tooltip: 'Cancel this image', onPressed: onCancel, icon: const Icon(Icons.stop_circle_outlined))
+              IconButton(
+                tooltip: 'Cancel this image',
+                onPressed: onCancel,
+                icon: const Icon(Icons.stop_circle_outlined),
+              )
             else if (state == QueueItemState.done) ...[
               IconButton(tooltip: 'Open', onPressed: onOpen, icon: const Icon(Icons.open_in_new)),
               IconButton(tooltip: 'Show in folder', onPressed: onShowInFolder, icon: const Icon(Icons.folder_open)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
-            ] else
+            ] else ...[
+              if (isError && onShowLog != null)
+                IconButton(tooltip: 'Show log', onPressed: onShowLog, icon: const Icon(Icons.description_outlined)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
+            ],
           ],
         ),
       ),
     );
   }
 }
-
 
 class _Thumbnail extends StatelessWidget {
   const _Thumbnail({required this.path});

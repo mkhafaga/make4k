@@ -21,6 +21,7 @@ class UpscaleResult {
     required this.aiPasses,
     this.facesRestored,
     this.faceError,
+    this.note,
   });
 
   final String outputPath;
@@ -36,9 +37,12 @@ class UpscaleResult {
   /// Why face restoration failed; the image was saved without it.
   final String? faceError;
 
+  /// Something the user should know about the result, e.g. that only the
+  /// first frame of an animated image was used.
+  final String? note;
+
   @override
-  String toString() =>
-      '${sourceWidth}x$sourceHeight -> ${width}x$height (${describePlan(aiPasses)}) -> $outputPath';
+  String toString() => '${sourceWidth}x$sourceHeight -> ${width}x$height (${describePlan(aiPasses)}) -> $outputPath';
 }
 
 /// Turns one image into a 4K image saved next to the original.
@@ -58,7 +62,7 @@ abstract class Upscaler {
 // arguments: a closure built inside run() would drag run()'s whole context
 // (including onProgress, which can reach the widget tree) into the isolate
 // message and fail with "object is unsendable".
-Future<ImageDims> _decodeUprightInIsolate(String src, String dstPng, String alphaPng) =>
+Future<SourceInfo> _decodeUprightInIsolate(String src, String dstPng, String alphaPng) =>
     Isolate.run(() => decodeUpright(src, dstPng, alphaPng: alphaPng));
 
 Future<ImageDims> _resizeInIsolate(String src, String dstPng, int width, int height) =>
@@ -91,10 +95,17 @@ class UpscalePipeline implements Upscaler {
       if (cancel?.isCancelled ?? false) throw UpscaleCancelled();
     }
 
+    // Progress never goes back, also when an AI pass is retried.
+    var shown = 0.0;
+    void progress(UpscaleStage stage, double value) {
+      if (value > shown) shown = value;
+      onProgress?.call(stage, shown);
+    }
+
     final input = p.absolute(inputPath);
     final tmp = await Directory.systemTemp.createTemp('make4k_');
     try {
-      onProgress?.call(UpscaleStage.preparing, 0);
+      progress(UpscaleStage.preparing, 0);
       final sourcePng = p.join(tmp.path, 'source.png');
       var current = sourcePng;
       final alphaPng = p.join(tmp.path, 'alpha.png');
@@ -119,17 +130,34 @@ class UpscalePipeline implements Upscaler {
           size = (width: r.width, height: r.height);
         }
         final out = p.join(tmp.path, 'ai_$i.png');
-        await engine.upscale(
-          input: current,
-          output: out,
-          model: model,
-          gpuId: gpuId,
-          cancel: cancel,
-          onProgress: (v) => onProgress?.call(
-            UpscaleStage.upscaling,
-            _prepareShare + aiShare * (i + v) / passes,
-          ),
-        );
+        void passProgress(double v) => progress(UpscaleStage.upscaling, _prepareShare + aiShare * (i + v) / passes);
+        try {
+          await engine.upscale(
+            input: current,
+            output: out,
+            model: model,
+            gpuId: gpuId,
+            cancel: cancel,
+            onProgress: passProgress,
+          );
+        } on EngineException {
+          // One retry with small tiles: a full graphics card and driver
+          // hiccups are the usual causes, and small tiles need the least
+          // GPU memory. An empty result ("encode image failed", #41) is
+          // retried too: a crash while writing looks the same, and sizes the
+          // engine can never write get no AI pass at all (planAiPassesFor).
+          // A second failure is reported.
+          checkCancelled();
+          await engine.upscale(
+            input: current,
+            output: out,
+            model: model,
+            gpuId: gpuId,
+            tileSize: safeTileSize,
+            cancel: cancel,
+            onProgress: passProgress,
+          );
+        }
         current = out;
         size = (width: size.width * 4, height: size.height * 4);
       }
@@ -138,7 +166,7 @@ class UpscalePipeline implements Upscaler {
       String? faceError;
       if (faces) {
         checkCancelled();
-        onProgress?.call(UpscaleStage.restoringFaces, _prepareShare + aiShare);
+        progress(UpscaleStage.restoringFaces, _prepareShare + aiShare);
         final out = p.join(tmp.path, 'faces.png');
         try {
           facesRestored = await engine.restoreFaces(
@@ -154,11 +182,18 @@ class UpscalePipeline implements Upscaler {
       }
 
       checkCancelled();
-      onProgress?.call(UpscaleStage.saving, _prepareShare + aiShare + faceShare);
+      progress(UpscaleStage.saving, _prepareShare + aiShare + faceShare);
       final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha);
-      final dest = uniqueOutputPath(input, jpeg: jpeg, exists: (f) => File(f).existsSync());
-      final result = await _saveInIsolate(current, dest, jpeg, detailBoost, source.hasAlpha ? alphaPng : null);
-      onProgress?.call(UpscaleStage.done, 1);
+      // Never overwrites: the name is reserved until the image is saved.
+      final (path: dest, :reserved) = reserveOutputPath(input, jpeg: jpeg);
+      final ImageDims result;
+      try {
+        result = await _saveInIsolate(current, dest, jpeg, detailBoost, source.hasAlpha ? alphaPng : null);
+      } on Object {
+        if (reserved) _deleteEmpty(dest);
+        rethrow;
+      }
+      progress(UpscaleStage.done, 1);
 
       return UpscaleResult(
         outputPath: dest,
@@ -169,6 +204,7 @@ class UpscalePipeline implements Upscaler {
         aiPasses: passes,
         facesRestored: facesRestored,
         faceError: faceError,
+        note: source.note,
       );
     } finally {
       try {
@@ -177,5 +213,15 @@ class UpscalePipeline implements Upscaler {
         // Temp files are cleaned up by Windows eventually.
       }
     }
+  }
+}
+
+/// Removes the reserved, still empty result file after a failed save.
+void _deleteEmpty(String path) {
+  try {
+    final f = File(path);
+    if (f.lengthSync() == 0) f.deleteSync();
+  } on FileSystemException {
+    // Best effort.
   }
 }
