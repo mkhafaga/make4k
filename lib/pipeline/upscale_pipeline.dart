@@ -45,7 +45,38 @@ class UpscaleResult {
   String toString() => '${sourceWidth}x$sourceHeight -> ${width}x$height (${describePlan(aiPasses)}) -> $outputPath';
 }
 
-/// Turns one image into a 4K image saved next to the original.
+/// The chosen output folder is missing or can't be written to. The image
+/// fails with this reason; it is never saved somewhere else instead.
+class OutputFolderException implements Exception {
+  OutputFolderException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Throws [OutputFolderException] unless [folder] exists and accepts new
+/// files. Windows ignores the read-only flag on folders, and a folder whose
+/// permissions forbid writing may not even report that it exists, so the
+/// test is to create (and remove) a small file there and look at the error.
+void checkOutputFolder(String folder) {
+  final probe = File(p.join(folder, '.make4k_write_test_$pid'));
+  try {
+    probe.writeAsBytesSync(const [], flush: true);
+    probe.deleteSync();
+  } on FileSystemException catch (e) {
+    final reason = switch (e.osError?.errorCode) {
+      2 || 3 => 'The output folder no longer exists', // file / path not found
+      5 => "Can't save to the output folder (no permission)", // access denied
+      _ => "Can't save to the output folder (${e.osError?.message.trim() ?? e.message})",
+    };
+    throw OutputFolderException('$reason: $folder');
+  }
+}
+
+/// Turns one image into a 4K image, saved next to the original or in the
+/// folder chosen in [OutputOptions].
 abstract class Upscaler {
   Future<UpscaleResult> run(
     String inputPath, {
@@ -55,6 +86,7 @@ abstract class Upscaler {
     CancelToken? cancel,
     bool detailBoost = true,
     bool restoreFaces = false,
+    OutputOptions output = const OutputOptions(),
   });
 }
 
@@ -68,8 +100,25 @@ Future<SourceInfo> _decodeUprightInIsolate(String src, String dstPng, String alp
 Future<ImageDims> _resizeInIsolate(String src, String dstPng, int width, int height) =>
     Isolate.run(() => resizeTo(src, dstPng, width, height));
 
-Future<ImageDims> _saveInIsolate(String src, String dst, bool jpeg, bool detailBoost, String? alphaPng) =>
-    Isolate.run(() => saveFinal4K(src, dst, jpeg: jpeg, detailBoost: detailBoost, alphaPng: alphaPng));
+Future<ImageDims> _saveInIsolate(
+  String src,
+  String dst,
+  bool jpeg,
+  int quality,
+  bool detailBoost,
+  String? alphaPng,
+  bool inOutputFolder,
+) => Isolate.run(
+  () => saveFinal4K(
+    src,
+    dst,
+    jpeg: jpeg,
+    jpegQuality: quality,
+    detailBoost: detailBoost,
+    alphaPng: alphaPng,
+    inOutputFolder: inOutputFolder,
+  ),
+);
 
 class UpscalePipeline implements Upscaler {
   UpscalePipeline(this.engine);
@@ -90,6 +139,7 @@ class UpscalePipeline implements Upscaler {
     CancelToken? cancel,
     bool detailBoost = true,
     bool restoreFaces = false,
+    OutputOptions output = const OutputOptions(),
   }) async {
     void checkCancelled() {
       if (cancel?.isCancelled ?? false) throw UpscaleCancelled();
@@ -103,6 +153,9 @@ class UpscalePipeline implements Upscaler {
     }
 
     final input = p.absolute(inputPath);
+    // Fail before any GPU work if the result couldn't be saved anyway.
+    final folder = output.folder;
+    if (folder != null) checkOutputFolder(folder);
     final tmp = await Directory.systemTemp.createTemp('make4k_');
     try {
       progress(UpscaleStage.preparing, 0);
@@ -183,12 +236,22 @@ class UpscalePipeline implements Upscaler {
 
       checkCancelled();
       progress(UpscaleStage.saving, _prepareShare + aiShare + faceShare);
-      final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha);
-      // Never overwrites: the name is reserved until the image is saved.
-      final (path: dest, :reserved) = reserveOutputPath(input, jpeg: jpeg);
+      final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha, format: output.format);
+      // Never overwrites: the name is reserved until the image is saved. A
+      // chosen output folder that went away during the upscale fails here
+      // with the reason (never saved somewhere else instead).
+      final (path: dest, :reserved) = reserveOutputPath(input, jpeg: jpeg, folder: folder);
       final ImageDims result;
       try {
-        result = await _saveInIsolate(current, dest, jpeg, detailBoost, source.hasAlpha ? alphaPng : null);
+        result = await _saveInIsolate(
+          current,
+          dest,
+          jpeg,
+          output.jpegQuality,
+          detailBoost,
+          source.hasAlpha ? alphaPng : null,
+          folder != null,
+        );
       } on Object {
         if (reserved) _deleteEmpty(dest);
         rethrow;

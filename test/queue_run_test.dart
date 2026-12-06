@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/pipeline/image_ops.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
+import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:make4k/queue/failure_log.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
@@ -27,6 +28,7 @@ class FakeUpscaler implements Upscaler {
     CancelToken? cancel,
     bool detailBoost = true,
     bool restoreFaces = false,
+    OutputOptions output = const OutputOptions(),
   }) {
     final name = p.basename(inputPath);
     calls.add(name);

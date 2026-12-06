@@ -13,6 +13,8 @@ import 'platform/native_bridge.dart';
 import 'queue/failure_log.dart';
 import 'queue/queue_controller.dart';
 import 'queue/queue_view.dart';
+import 'settings/app_settings.dart';
+import 'settings/settings_dialog.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,17 +27,28 @@ void main(List<String> args) {
       // "Make 4K", "Open with") are added to the list like dropped ones.
       host: NativeBridge(initialPaths: args),
       queue: QueueController(log: FailureLog.standard()),
+      settings: SettingsStore.forCurrentUser(),
     ),
   );
 }
 
 class Make4KApp extends StatelessWidget {
-  const Make4KApp({super.key, required this.engine, required this.upscaler, required this.host, required this.queue});
+  const Make4KApp({
+    super.key,
+    required this.engine,
+    required this.upscaler,
+    required this.host,
+    required this.queue,
+    this.settings,
+  });
 
   final EngineService engine;
   final Upscaler upscaler;
   final NativeHost host;
   final QueueController queue;
+
+  /// Where the user's choices are remembered; null remembers nothing.
+  final SettingsStore? settings;
 
   @override
   Widget build(BuildContext context) {
@@ -45,18 +58,26 @@ class Make4KApp extends StatelessWidget {
       themeMode: ThemeMode.system,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, brightness: Brightness.dark, useMaterial3: true),
-      home: HomeScreen(engine: engine, upscaler: upscaler, host: host, queue: queue),
+      home: HomeScreen(engine: engine, upscaler: upscaler, host: host, queue: queue, settings: settings),
     );
   }
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.engine, required this.upscaler, required this.host, required this.queue});
+  const HomeScreen({
+    super.key,
+    required this.engine,
+    required this.upscaler,
+    required this.host,
+    required this.queue,
+    this.settings,
+  });
 
   final EngineService engine;
   final Upscaler upscaler;
   final NativeHost host;
   final QueueController queue;
+  final SettingsStore? settings;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -66,15 +87,10 @@ class _HomeScreenState extends State<HomeScreen> {
   EngineStatus? _status;
   StreamSubscription<List<String>>? _drops;
 
-  /// Sharpen the final 4K image (S2.5). Remembered across launches in S3.4.
-  bool _detailBoost = true;
-
-  /// Restore small faces with GFPGAN (S2.7). Off by default.
-  bool _restoreFaces = false;
+  /// Model, Detail boost, Restore faces and output options, remembered
+  /// across launches (S3.4).
+  late AppSettings _settings = widget.settings?.load() ?? const AppSettings();
   late final bool _facesAvailable = widget.engine.facesInstalled;
-
-  /// AI model for the next run (S2.3/S2.6). Remembered across launches in S3.4.
-  UpscaleModel _model = UpscaleModel.photo;
 
   /// Pubspec version from the runner ("1.2.0+3"); "" until it arrives.
   String _version = '';
@@ -102,6 +118,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _changed() => setState(() {});
+
+  /// Applies and saves a settings change. Settings can't change during a run.
+  void _update(AppSettings s) {
+    if (_queue.isRunning || s == _settings) return;
+    setState(() => _settings = s);
+    widget.settings?.save(s);
+  }
+
+  Future<void> _openSettings() => showDialog<void>(
+    context: context,
+    builder: (_) => SettingsDialog(initial: _settings, onChanged: _update, pickFolder: widget.host.pickOutputFolder),
+  );
 
   void _snack(String text, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
@@ -143,10 +171,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (gpu == null) return;
     final r = await _queue.start(
       widget.upscaler,
-      model: _model,
+      model: _settings.model,
       gpuId: gpu.id,
-      detailBoost: _detailBoost,
-      restoreFaces: _restoreFaces && _facesAvailable,
+      detailBoost: _settings.detailBoost,
+      restoreFaces: _settings.restoreFaces && _facesAvailable,
+      output: _settings.output,
     );
     if (!mounted) return;
     final parts = [
@@ -170,6 +199,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final running = _queue.isRunning;
     final ready = _status?.ready ?? false;
     final canStart = ready && !running && _queue.hasPending;
+    // Narrow windows: the add buttons become icons so the app bar fits.
+    final compact = MediaQuery.sizeOf(context).width < 1000;
 
     return Scaffold(
       appBar: AppBar(
@@ -180,7 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Icon(Icons.hd_outlined, color: theme.colorScheme.primary),
               const SizedBox(width: 8),
-              const Text('Make4K'),
+              const Flexible(child: Text('Make4K', overflow: TextOverflow.ellipsis, softWrap: false)),
             ],
           ),
         ),
@@ -201,13 +232,18 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             const SizedBox(width: 16),
-            TextButton.icon(
-              onPressed: _pickFolders,
-              icon: const Icon(Icons.folder_outlined),
-              label: const Text('Add folder'),
-            ),
-            const SizedBox(width: 4),
-            TextButton.icon(onPressed: _pickImages, icon: const Icon(Icons.add), label: const Text('Add images')),
+            if (compact) ...[
+              IconButton(tooltip: 'Add folder', onPressed: _pickFolders, icon: const Icon(Icons.folder_outlined)),
+              IconButton(tooltip: 'Add images', onPressed: _pickImages, icon: const Icon(Icons.add)),
+            ] else ...[
+              TextButton.icon(
+                onPressed: _pickFolders,
+                icon: const Icon(Icons.folder_outlined),
+                label: const Text('Add folder'),
+              ),
+              const SizedBox(width: 4),
+              TextButton.icon(onPressed: _pickImages, icon: const Icon(Icons.add), label: const Text('Add images')),
+            ],
             const SizedBox(width: 4),
             if (running)
               OutlinedButton.icon(
@@ -227,8 +263,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ],
-            const SizedBox(width: 12),
+            const SizedBox(width: 4),
           ],
+          IconButton(
+            tooltip: running ? 'Settings (not while making 4K)' : 'Settings',
+            onPressed: running ? null : _openSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
           IconButton(
             tooltip: 'About ${versionLabel(_version)}',
             onPressed: _showAbout,
@@ -244,7 +285,11 @@ class _HomeScreenState extends State<HomeScreen> {
             : null,
       ),
       body: _queue.isEmpty
-          ? DropZone(onAddImages: _pickImages, onAddFolders: _pickFolders)
+          ? DropZone(
+              onAddImages: _pickImages,
+              onAddFolders: _pickFolders,
+              destination: describeDestination(_settings.outputFolder),
+            )
           : QueueList(
               controller: _queue,
               onShowInFolder: widget.host.showInFolder,
@@ -253,12 +298,17 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        // Controls on one line, engine status below. Not a Center: it would
-        // grow to the full window height here and squeeze the list out of view.
+        // Controls on one line (two in narrow windows), engine status below.
+        // Not a Center: it would grow to the full window height here and
+        // squeeze the list out of view.
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 16,
+              runSpacing: 8,
               children: [
                 SegmentedButton<UpscaleModel>(
                   showSelectedIcon: false,
@@ -282,30 +332,36 @@ class _HomeScreenState extends State<HomeScreen> {
                       tooltip: 'Best for drawings, anime and illustrations',
                     ),
                   ],
-                  selected: {_model},
-                  onSelectionChanged: running ? null : (s) => setState(() => _model = s.single),
+                  selected: {_settings.model},
+                  onSelectionChanged: running ? null : (s) => _update(_settings.copyWith(model: s.single)),
                 ),
-                const Spacer(),
-                Tooltip(
-                  message: 'Sharpen fine detail in the 4K result',
-                  child: FilterChip(
-                    avatar: const Icon(Icons.auto_fix_high, size: 18),
-                    label: const Text('Detail boost'),
-                    selected: _detailBoost,
-                    onSelected: running ? null : (on) => setState(() => _detailBoost = on),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: _facesAvailable
-                      ? 'Rebuild small faces with a face-restoration AI (GFPGAN)'
-                      : 'Face restoration files are missing. Reinstall Make4K.',
-                  child: FilterChip(
-                    avatar: const Icon(Icons.face_retouching_natural, size: 18),
-                    label: const Text('Restore faces'),
-                    selected: _restoreFaces && _facesAvailable,
-                    onSelected: running || !_facesAvailable ? null : (on) => setState(() => _restoreFaces = on),
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tooltip(
+                      message: 'Sharpen fine detail in the 4K result',
+                      child: FilterChip(
+                        avatar: const Icon(Icons.auto_fix_high, size: 18),
+                        label: const Text('Detail boost'),
+                        selected: _settings.detailBoost,
+                        onSelected: running ? null : (on) => _update(_settings.copyWith(detailBoost: on)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: _facesAvailable
+                          ? 'Rebuild small faces with a face-restoration AI (GFPGAN)'
+                          : 'Face restoration files are missing. Reinstall Make4K.',
+                      child: FilterChip(
+                        avatar: const Icon(Icons.face_retouching_natural, size: 18),
+                        label: const Text('Restore faces'),
+                        selected: _settings.restoreFaces && _facesAvailable,
+                        onSelected: running || !_facesAvailable
+                            ? null
+                            : (on) => _update(_settings.copyWith(restoreFaces: on)),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -90,6 +90,7 @@ List<String> Function() _listImagesJob(String dir) =>
 String describeFailure(Object error) => switch (error) {
   ImageDecodeException(:final message) => message,
   SaveException(:final message) => message,
+  OutputFolderException(:final message) => message,
   EngineException(:final message) => message,
   FileSystemException() => 'File error: ${osMessage(error)}${error.path == null ? '' : ' (${error.path})'}',
   OutOfMemoryError() => 'Not enough memory for this image',
@@ -221,6 +222,7 @@ class QueueController extends ChangeNotifier {
     required int gpuId,
     bool detailBoost = true,
     bool restoreFaces = false,
+    OutputOptions output = const OutputOptions(),
   }) async {
     if (_running) return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
     for (final i in _items) {
@@ -266,6 +268,7 @@ class QueueController extends ChangeNotifier {
             cancel: token,
             detailBoost: detailBoost,
             restoreFaces: restoreFaces,
+            output: output,
             onProgress: (stage, value) {
               next
                 ..stage = stage

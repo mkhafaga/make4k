@@ -32,6 +32,9 @@ class FlutterWindow : public Win32Window {
 
   // Drag-and-drop and file dialogs for the Dart side.
   std::unique_ptr<NativeBridge> native_bridge_;
+
+  // Show maximized, as the window was when the app was last closed.
+  bool start_maximized_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

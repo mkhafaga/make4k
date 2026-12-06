@@ -4,6 +4,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "single_instance.h"
+#include "window_placement.h"
 
 namespace {
 
@@ -29,6 +30,10 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  // Back to last session's size and place (still hidden), before Flutter
+  // sizes its view to the window.
+  start_maximized_ = window_placement::Restore(GetHandle());
+
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -47,7 +52,11 @@ bool FlutterWindow::OnCreate() {
   single_instance::MarkMainWindow(GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (start_maximized_) {
+      ShowWindow(GetHandle(), SW_SHOWMAXIMIZED);
+    } else {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -71,6 +80,12 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Remember the window's place for next launch (before Flutter sees the
+  // message, in case it handles it).
+  if (message == WM_CLOSE) {
+    window_placement::Save(hwnd);
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
+import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
 
@@ -17,8 +18,8 @@ Future<void> main() async {
   final skip = !engine.isInstalled
       ? 'engine not downloaded (run tools/fetch_engine.ps1)'
       : !status.ready
-          ? 'no Vulkan GPU on this machine'
-          : false;
+      ? 'no Vulkan GPU on this machine'
+      : false;
   final pipeline = UpscalePipeline(engine);
 
   late Directory tmp;
@@ -45,66 +46,112 @@ Future<void> main() async {
     return (w: i.width, h: i.height);
   }
 
-  Future<UpscaleResult> run(String file, {List<double>? progress, CancelToken? cancel}) =>
-      pipeline.run(
-        file,
-        model: UpscaleModel.photo,
-        gpuId: status.selected!.id,
-        onProgress: (stage, v) => progress?.add(v),
-        cancel: cancel,
-      );
+  Future<UpscaleResult> run(String file, {List<double>? progress, CancelToken? cancel}) => pipeline.run(
+    file,
+    model: UpscaleModel.photo,
+    gpuId: status.selected!.id,
+    onProgress: (stage, v) => progress?.add(v),
+    cancel: cancel,
+  );
 
   const t = Timeout(Duration(minutes: 3));
 
-  test('tiny PNG: two AI passes, PNG out', () async {
-    final progress = <double>[];
-    final r = await run(makeImage('tiny.png', 64, 48), progress: progress);
-    expect(r.aiPasses, 2);
-    expect(p.basename(r.outputPath), 'tiny_4K.png');
-    expect(sizeOf(r.outputPath), (w: 3840, h: 2880));
-    expect(progress.first, 0);
-    expect(progress.last, 1);
-    for (var i = 1; i < progress.length; i++) {
-      expect(progress[i], greaterThanOrEqualTo(progress[i - 1]), reason: 'progress never goes back');
-    }
-  }, skip: skip, timeout: t);
+  test(
+    'tiny PNG: two AI passes, PNG out',
+    () async {
+      final progress = <double>[];
+      final r = await run(makeImage('tiny.png', 64, 48), progress: progress);
+      expect(r.aiPasses, 2);
+      expect(p.basename(r.outputPath), 'tiny_4K.png');
+      expect(sizeOf(r.outputPath), (w: 3840, h: 2880));
+      expect(progress.first, 0);
+      expect(progress.last, 1);
+      for (var i = 1; i < progress.length; i++) {
+        expect(progress[i], greaterThanOrEqualTo(progress[i - 1]), reason: 'progress never goes back');
+      }
+    },
+    skip: skip,
+    timeout: t,
+  );
 
-  test('720p JPEG: one AI pass, JPEG out at exactly 3840x2160', () async {
-    final r = await run(makeImage('hd.jpg', 1280, 720));
-    expect(r.aiPasses, 1);
-    expect(p.basename(r.outputPath), 'hd_4K.jpg');
-    expect(sizeOf(r.outputPath), (w: 3840, h: 2160));
-  }, skip: skip, timeout: t);
+  test(
+    '720p JPEG: one AI pass, JPEG out at exactly 3840x2160',
+    () async {
+      final r = await run(makeImage('hd.jpg', 1280, 720));
+      expect(r.aiPasses, 1);
+      expect(p.basename(r.outputPath), 'hd_4K.jpg');
+      expect(sizeOf(r.outputPath), (w: 3840, h: 2160));
+    },
+    skip: skip,
+    timeout: t,
+  );
 
-  test('portrait 1440p: scaled to 1920 first, one pass, 2160x3840', () async {
-    final r = await run(makeImage('tall.jpg', 1440, 2560));
-    expect(r.aiPasses, 1);
-    expect(sizeOf(r.outputPath), (w: 2160, h: 3840));
-  }, skip: skip, timeout: t);
+  test(
+    'portrait 1440p: scaled to 1920 first, one pass, 2160x3840',
+    () async {
+      final r = await run(makeImage('tall.jpg', 1440, 2560));
+      expect(r.aiPasses, 1);
+      expect(sizeOf(r.outputPath), (w: 2160, h: 3840));
+    },
+    skip: skip,
+    timeout: t,
+  );
 
-  test('already larger than 4K: resized only', () async {
-    final r = await run(makeImage('huge.jpg', 5000, 2500));
-    expect(r.aiPasses, 0);
-    expect(sizeOf(r.outputPath), (w: 3840, h: 1920));
-  }, skip: skip, timeout: t);
+  test(
+    'already larger than 4K: resized only',
+    () async {
+      final r = await run(makeImage('huge.jpg', 5000, 2500));
+      expect(r.aiPasses, 0);
+      expect(sizeOf(r.outputPath), (w: 3840, h: 1920));
+    },
+    skip: skip,
+    timeout: t,
+  );
 
-  test('never overwrites an earlier result', () async {
-    final src = makeImage('again.jpg', 1000, 750);
-    final first = await run(src);
-    final second = await run(src);
-    expect(p.basename(first.outputPath), 'again_4K.jpg');
-    expect(p.basename(second.outputPath), 'again_4K (2).jpg');
-  }, skip: skip, timeout: t);
+  test(
+    'never overwrites an earlier result',
+    () async {
+      final src = makeImage('again.jpg', 1000, 750);
+      final first = await run(src);
+      final second = await run(src);
+      expect(p.basename(first.outputPath), 'again_4K.jpg');
+      expect(p.basename(second.outputPath), 'again_4K (2).jpg');
+    },
+    skip: skip,
+    timeout: t,
+  );
 
-  test('a queue run makes every image 4K with the real engine', () async {
-    final q = QueueController();
-    await q.addPaths([makeImage('q1.png', 64, 48), makeImage('q2.jpg', 1280, 720)]);
-    final summary = await q.start(pipeline, model: UpscaleModel.photo, gpuId: status.selected!.id);
-    expect((summary.done, summary.failed, summary.cancelled), (2, 0, 0));
-    expect(q.items.map((i) => i.state), everyElement(QueueItemState.done));
-    expect(q.items.map((i) => p.basename(i.result!.outputPath)), ['q1_4K.png', 'q2_4K.jpg']);
-    expect(sizeOf(q.items.last.result!.outputPath), (w: 3840, h: 2160));
-  }, skip: skip, timeout: t);
+  test(
+    'output settings: PNG into a chosen folder after AI passes',
+    () async {
+      final folder = Directory(p.join(tmp.path, 'out'))..createSync();
+      final r = await pipeline.run(
+        makeImage('small.jpg', 320, 240),
+        model: UpscaleModel.natural,
+        gpuId: status.selected!.id,
+        output: OutputOptions(format: OutputFormat.png, folder: folder.path),
+      );
+      expect(r.outputPath, p.join(folder.path, 'small_4K.png'));
+      expect(sizeOf(r.outputPath), (w: 3840, h: 2880));
+    },
+    skip: skip,
+    timeout: t,
+  );
+
+  test(
+    'a queue run makes every image 4K with the real engine',
+    () async {
+      final q = QueueController();
+      await q.addPaths([makeImage('q1.png', 64, 48), makeImage('q2.jpg', 1280, 720)]);
+      final summary = await q.start(pipeline, model: UpscaleModel.photo, gpuId: status.selected!.id);
+      expect((summary.done, summary.failed, summary.cancelled), (2, 0, 0));
+      expect(q.items.map((i) => i.state), everyElement(QueueItemState.done));
+      expect(q.items.map((i) => p.basename(i.result!.outputPath)), ['q1_4K.png', 'q2_4K.jpg']);
+      expect(sizeOf(q.items.last.result!.outputPath), (w: 3840, h: 2160));
+    },
+    skip: skip,
+    timeout: t,
+  );
 
   // Needs no engine or GPU: images above 4K skip the AI. The callbacks hold a
   // ReceivePort, which can't be sent to an isolate, like the app's widget tree.
@@ -132,50 +179,67 @@ Future<void> main() async {
   }, timeout: t);
 
   for (final model in UpscaleModel.values) {
-    test('transparent PNG keeps its alpha and colours with the ${model.name} model', () async {
-      final src = p.join(tmp.path, 'clear_${model.name}.png');
-      final image = img.Image(width: 64, height: 48, numChannels: 4);
-      for (final px in image) {
-        px
-          ..r = 200
-          ..g = 120
-          ..b = 40
-          ..a = px.x < 32 ? 255 : 0;
-      }
-      File(src).writeAsBytesSync(img.encodePng(image));
-      final r = await pipeline.run(src, model: model, gpuId: status.selected!.id);
-      final out = img.decodePng(File(r.outputPath).readAsBytesSync())!;
-      expect((out.width, out.height, out.numChannels), (3840, 2880, 4));
-      final opaque = out.getPixel(800, 1440), clear = out.getPixel(3000, 1440);
-      expect(opaque.a, 255);
-      expect(clear.a, 0);
-      expect((opaque.r - 200).abs() + (opaque.g - 120).abs() + (opaque.b - 40).abs(), lessThan(30));
-    }, skip: skip, timeout: t);
+    test(
+      'transparent PNG keeps its alpha and colours with the ${model.name} model',
+      () async {
+        final src = p.join(tmp.path, 'clear_${model.name}.png');
+        final image = img.Image(width: 64, height: 48, numChannels: 4);
+        for (final px in image) {
+          px
+            ..r = 200
+            ..g = 120
+            ..b = 40
+            ..a = px.x < 32 ? 255 : 0;
+        }
+        File(src).writeAsBytesSync(img.encodePng(image));
+        final r = await pipeline.run(src, model: model, gpuId: status.selected!.id);
+        final out = img.decodePng(File(r.outputPath).readAsBytesSync())!;
+        expect((out.width, out.height, out.numChannels), (3840, 2880, 4));
+        final opaque = out.getPixel(800, 1440), clear = out.getPixel(3000, 1440);
+        expect(opaque.a, 255);
+        expect(clear.a, 0);
+        expect((opaque.r - 200).abs() + (opaque.g - 120).abs() + (opaque.b - 40).abs(), lessThan(30));
+      },
+      skip: skip,
+      timeout: t,
+    );
   }
 
-  test('Restore faces restores the face in a small portrait', () async {
-    // Public-domain NASA portrait; the face engine lives in the built app.
-    final built = EngineService(engineDir: p.join('build', 'windows', 'x64', 'runner', 'Release', 'engine'));
-    if (!built.facesInstalled) {
-      markTestSkipped('app not built');
-      return;
-    }
-    final src = p.join(tmp.path, 'portrait.jpg');
-    File('test/fixtures/portrait_small.jpg').copySync(src);
-    final r = await UpscalePipeline(built).run(src, model: UpscaleModel.photo, gpuId: status.selected!.id, restoreFaces: true);
-    expect(r.faceError, isNull);
-    expect(r.facesRestored, 1);
-    expect(sizeOf(r.outputPath), (w: 3072, h: 3840));
-  }, skip: skip, timeout: t);
+  test(
+    'Restore faces restores the face in a small portrait',
+    () async {
+      // Public-domain NASA portrait; the face engine lives in the built app.
+      final built = EngineService(engineDir: p.join('build', 'windows', 'x64', 'runner', 'Release', 'engine'));
+      if (!built.facesInstalled) {
+        markTestSkipped('app not built');
+        return;
+      }
+      final src = p.join(tmp.path, 'portrait.jpg');
+      File('test/fixtures/portrait_small.jpg').copySync(src);
+      final r = await UpscalePipeline(
+        built,
+      ).run(src, model: UpscaleModel.photo, gpuId: status.selected!.id, restoreFaces: true);
+      expect(r.faceError, isNull);
+      expect(r.facesRestored, 1);
+      expect(sizeOf(r.outputPath), (w: 3072, h: 3840));
+    },
+    skip: skip,
+    timeout: t,
+  );
 
-  test('cancel leaves no output', () async {
-    final src = makeImage('stop.jpg', 1280, 720);
-    final token = CancelToken();
-    final future = run(src, cancel: token);
-    token.cancel();
-    await expectLater(future, throwsA(isA<UpscaleCancelled>()));
-    expect(tmp.listSync().map((e) => p.basename(e.path)), isNot(contains(startsWith('stop_4K'))));
-  }, skip: skip, timeout: t);
+  test(
+    'cancel leaves no output',
+    () async {
+      final src = makeImage('stop.jpg', 1280, 720);
+      final token = CancelToken();
+      final future = run(src, cancel: token);
+      token.cancel();
+      await expectLater(future, throwsA(isA<UpscaleCancelled>()));
+      expect(tmp.listSync().map((e) => p.basename(e.path)), isNot(contains(startsWith('stop_4K'))));
+    },
+    skip: skip,
+    timeout: t,
+  );
 
   // ---- S2.4 robustness ----
 

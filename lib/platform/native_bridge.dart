@@ -10,6 +10,9 @@ abstract class NativeHost {
   Future<List<String>> pickImages();
   Future<List<String>> pickFolders();
 
+  /// Asks for one folder to save results in; null if cancelled.
+  Future<String?> pickOutputFolder();
+
   /// Files or folders to add to the list: dropped onto the window, given on
   /// the command line, or sent by Explorer's right-click "Make 4K".
   Stream<List<String>> get droppedFiles;
@@ -90,6 +93,10 @@ class NativeBridge implements NativeHost {
 
   @override
   Future<List<String>> pickFolders() async => await _channel.invokeListMethod<String>('pickFolders') ?? const [];
+
+  @override
+  Future<String?> pickOutputFolder() async =>
+      (await _channel.invokeListMethod<String>('pickOutputFolder'))?.firstOrNull;
 
   @override
   Future<void> showInFolder(String path) => _channel.invokeMethod<bool>('showInFolder', path);

@@ -339,17 +339,26 @@ ImageDims resizeTo(String src, String dstPng, int width, int height) {
 }
 
 /// Resizes [src] to 4K (longest side exactly 3840) and saves it to [dst] as
-/// JPEG (quality 95) or PNG, sharpened with [applyDetailBoost] when
-/// [detailBoost] is on. Writes to a temporary `.part` file first so a
+/// JPEG (at [jpegQuality], 1-100) or PNG, sharpened with [applyDetailBoost]
+/// when [detailBoost] is on. Writes to a temporary `.part` file first so a
 /// failure never leaves a half-written result. Throws [SaveException] when
-/// the file can't be written.
-ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBoost = false, String? alphaPng}) {
+/// the file can't be written; [inOutputFolder] says whether [dst] is in the
+/// output folder chosen in settings (for the reason shown to the user).
+ImageDims saveFinal4K(
+  String src,
+  String dst, {
+  required bool jpeg,
+  int jpegQuality = defaultJpegQuality,
+  bool detailBoost = false,
+  String? alphaPng,
+  bool inOutputFolder = false,
+}) {
   final image = _read(src);
   final size = outputSize(image.width, image.height);
   var out = _resize(image, size.width, size.height);
   if (detailBoost) out = applyDetailBoost(out);
   if (alphaPng != null) out = _withAlpha(out, alphaPng);
-  final bytes = jpeg ? img.encodeJpg(out, quality: 95) : img.encodePng(out, level: 6);
+  final bytes = jpeg ? img.encodeJpg(out, quality: jpegQuality.clamp(1, 100)) : img.encodePng(out, level: 6);
   final part = File('$dst.part');
   try {
     part.writeAsBytesSync(bytes, flush: true);
@@ -360,21 +369,21 @@ ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBo
     } on FileSystemException {
       // Nothing more to do.
     }
-    throw SaveException(dst, describeSaveError(e), e.toString());
+    throw SaveException(dst, describeSaveError(e, inOutputFolder: inOutputFolder), e.toString());
   }
   return _dims(out);
 }
 
-/// Picks the 4K result's name next to [inputPath] and reserves it with an
-/// empty file, so a file another app creates there while the image is being
-/// encoded is never replaced: [saveFinal4K]'s final rename then only replaces
+/// Picks the 4K result's name in [folder] (next to [inputPath] when null) and
+/// reserves it with an empty file, so a file another app creates there while
+/// the image is being encoded is never replaced: [saveFinal4K]'s final rename then only replaces
 /// this placeholder (on Windows a rename overwrites). [reserved] is false when
 /// the folder can't be written; saving then fails with the reason.
-({String path, bool reserved}) reserveOutputPath(String inputPath, {required bool jpeg}) {
+({String path, bool reserved}) reserveOutputPath(String inputPath, {required bool jpeg, String? folder}) {
   // Anything at the name (also a folder) counts as taken.
   bool taken(String f) => FileSystemEntity.typeSync(f, followLinks: false) != FileSystemEntityType.notFound;
   while (true) {
-    final dest = uniqueOutputPath(inputPath, jpeg: jpeg, exists: taken);
+    final dest = uniqueOutputPath(inputPath, jpeg: jpeg, folder: folder, exists: taken);
     try {
       File(dest).createSync(exclusive: true);
       return (path: dest, reserved: true);
@@ -386,8 +395,8 @@ ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBo
 }
 
 /// Short reason the 4K image couldn't be written, from the Windows error.
-String describeSaveError(FileSystemException e) {
-  const prefix = "Can't save the 4K image next to the original";
+String describeSaveError(FileSystemException e, {bool inOutputFolder = false}) {
+  final prefix = "Can't save the 4K image ${inOutputFolder ? 'in the output folder' : 'next to the original'}";
   return switch (e.osError?.errorCode) {
     5 => '$prefix: the folder is read-only or protected (access denied)',
     2 || 3 => '$prefix: the folder no longer exists',

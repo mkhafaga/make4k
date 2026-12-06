@@ -9,56 +9,67 @@ import 'queue_controller.dart';
 
 /// Shown while the queue is empty: where to drop images.
 class DropZone extends StatelessWidget {
-  const DropZone({super.key, required this.onAddImages, required this.onAddFolders});
+  const DropZone({
+    super.key,
+    required this.onAddImages,
+    required this.onAddFolders,
+    this.destination = 'next to the original',
+  });
 
   final VoidCallback onAddImages;
   final VoidCallback onAddFolders;
+
+  /// Where results are saved, e.g. "next to the original" or "in D:K".
+  final String destination;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // Scrolls when the window is too short for the whole card.
     return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 560),
-        margin: const EdgeInsets.all(24),
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: scheme.outlineVariant, width: 2),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.add_photo_alternate_outlined, size: 72, color: scheme.primary),
-            const SizedBox(height: 16),
-            Text('Drop images or folders here', style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text(
-              'Each one is upscaled with AI and saved as 4K next to the original.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.icon(
-                  onPressed: onAddImages,
-                  icon: const Icon(Icons.image_outlined),
-                  label: const Text('Add images'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onAddFolders,
-                  icon: const Icon(Icons.folder_outlined),
-                  label: const Text('Add folder'),
-                ),
-              ],
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 560),
+          margin: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: scheme.outlineVariant, width: 2),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_photo_alternate_outlined, size: 72, color: scheme.primary),
+              const SizedBox(height: 16),
+              Text('Drop images or folders here', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text(
+                'Each one is upscaled with AI and saved as 4K $destination.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: onAddImages,
+                    icon: const Icon(Icons.image_outlined),
+                    label: const Text('Add images'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: onAddFolders,
+                    icon: const Icon(Icons.folder_outlined),
+                    label: const Text('Add folder'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

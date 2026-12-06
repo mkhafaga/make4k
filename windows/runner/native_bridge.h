@@ -15,7 +15,8 @@
 //  - files and folders dropped from File Explorer -> Dart "filesDropped"
 //  - files sent by a second Make4K process (Explorer's right-click "Make 4K")
 //    -> Dart "filesOpened", held until Dart calls "openFilesReady"
-//  - Dart "pickImages" / "pickFolders" -> the standard Windows open dialog
+//  - Dart "pickImages" / "pickFolders" / "pickOutputFolder" -> the standard
+//    Windows open dialog
 //  - Dart "showInFolder" / "openFile" -> File Explorer / the default app
 //  - Dart "appVersion" -> the pubspec version this build was made from
 // Channel: "make4k/native".
