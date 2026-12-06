@@ -20,8 +20,11 @@ abstract class NativeHost {
   /// Opens File Explorer with [path] selected.
   Future<void> showInFolder(String path);
 
-  /// Opens [path] with its default app.
+  /// Opens [path] with its default app; a web address opens in the browser.
   Future<void> openFile(String path);
+
+  /// Makes the window's title bar dark or light to match the app's theme.
+  Future<void> setDarkTitleBar(bool dark);
 
   /// The pubspec version the app was built from ("1.2.0+3"), or "" if unknown.
   Future<String> appVersion();
@@ -103,6 +106,15 @@ class NativeBridge implements NativeHost {
 
   @override
   Future<void> openFile(String path) => _channel.invokeMethod<bool>('openFile', path);
+
+  @override
+  Future<void> setDarkTitleBar(bool dark) async {
+    try {
+      await _channel.invokeMethod<void>('setDarkTitleBar', dark);
+    } on MissingPluginException {
+      // Not on the Windows runner (tests).
+    }
+  }
 
   /// Comes from the runner, which is compiled with the pubspec version (the
   /// same value as the exe's version resource), so `flutter run`, release

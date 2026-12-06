@@ -8,7 +8,8 @@ import 'app_settings.dart';
 /// Where the next run's results go, for short notes in the UI.
 String describeDestination(String? folder) => folder == null ? 'next to the original' : 'in $folder';
 
-/// Output settings: shape, file format, JPEG quality and output folder. Every change
+/// Output settings (shape, file format, JPEG quality, output folder) and the
+/// app's appearance (light, dark or like Windows). Every change
 /// is passed to [onChanged] at once (and saved there); there is no Cancel.
 ///
 /// Model, Detail boost and Restore faces stay in the bottom bar.
@@ -195,6 +196,22 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   "If this folder is missing or can't be written to, images fail instead of being saved elsewhere.",
                   style: note,
                 ),
+              heading('Appearance'),
+              SegmentedButton<ThemeMode>(
+                key: const ValueKey('theme-mode'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    label: Text('Like Windows'),
+                    icon: Icon(Icons.brightness_auto_outlined),
+                  ),
+                  ButtonSegment(value: ThemeMode.light, label: Text('Light'), icon: Icon(Icons.light_mode_outlined)),
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode_outlined)),
+                ],
+                selected: {_s.themeMode},
+                onSelectionChanged: (v) => _set(_s.copyWith(themeMode: v.single)),
+              ),
             ],
           ),
         ),

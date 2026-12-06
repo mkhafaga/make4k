@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "utils.h"
+#include "win32_window.h"
 
 // FLUTTER_VERSION (pubspec "version", e.g. "1.2.0+3") is set by runner/CMakeLists.txt.
 #ifndef FLUTTER_VERSION
@@ -157,6 +158,14 @@ NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window)
                                                      std::move(pending_paths_)));
             pending_paths_.clear();
           }
+          result->Success();
+        } else if (method == "setDarkTitleBar") {
+          const auto* dark = std::get_if<bool>(call.arguments());
+          if (!dark) {
+            result->Error("bad_args", "Expected a bool");
+            return;
+          }
+          Win32Window::SetDarkTitleBar(window_, *dark);
           result->Success();
         } else if (method == "appVersion") {
           result->Success(EncodableValue(std::string(FLUTTER_VERSION)));

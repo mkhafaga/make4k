@@ -19,6 +19,7 @@
 //    Windows open dialog
 //  - Dart "showInFolder" / "openFile" -> File Explorer / the default app
 //  - Dart "appVersion" -> the pubspec version this build was made from
+//  - Dart "setDarkTitleBar" -> dark or light title bar, matching the app theme
 // Channel: "make4k/native".
 class NativeBridge {
  public:

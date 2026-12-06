@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/pipeline/upscale_plan.dart';
@@ -27,7 +28,20 @@ void main() {
     outputFolder: r'D:\Pictures\4K',
     shape: OutputShape.fit,
     swapPortrait: false,
+    themeMode: ThemeMode.dark,
   );
+
+  test('the theme follows Windows unless chosen, and survives a save', () {
+    expect(const AppSettings().themeMode, ThemeMode.system);
+    final store = SettingsStore(path);
+    for (final mode in ThemeMode.values) {
+      expect(store.save(const AppSettings().copyWith(themeMode: mode)), isTrue);
+      expect(SettingsStore(path).load().themeMode, mode);
+    }
+    expect(AppSettings.fromJson({'theme': 'purple'}).themeMode, ThemeMode.system);
+    expect(AppSettings.fromJson({'theme': 3}).themeMode, ThemeMode.system);
+    expect(AppSettings.fromJson({'theme': 'light'}).themeMode, ThemeMode.light);
+  });
 
   test('defaults match the app before settings existed', () {
     const d = AppSettings();
@@ -139,7 +153,7 @@ void main() {
       ..writeAsStringSync(
         jsonEncode({
           'model': 'art',
-          'theme': 'neon',
+          'accent': 'neon',
           'future': {'a': 1},
         }),
       );
@@ -148,7 +162,7 @@ void main() {
     expect(s.model, UpscaleModel.art);
     store.save(s.copyWith(detailBoost: false));
     final json = jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
-    expect(json['theme'], 'neon');
+    expect(json['accent'], 'neon');
     expect(json['future'], {'a': 1});
     expect(json['detailBoost'], false);
   });
