@@ -81,8 +81,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   // Remember the window's place for next launch (before Flutter sees the
-  // message, in case it handles it).
-  if (message == WM_CLOSE) {
+  // message, in case it handles it). At shutdown, restart or sign-out Windows
+  // sends no WM_CLOSE: it ends the process soon after WM_ENDSESSION (#53).
+  if (message == WM_CLOSE || (message == WM_ENDSESSION && wparam)) {
     window_placement::Save(hwnd);
   }
 
