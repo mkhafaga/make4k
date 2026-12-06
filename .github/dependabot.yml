@@ -1,0 +1,17 @@
+# Weekly update PRs for the pinned GitHub Actions (SHA pins, bug #71) and the pub packages (bug #75).
+# Once the repository is public, also turn on Dependabot alerts and secret scanning with push protection
+# (Settings > Code security).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    # The workflows and the composite action under .github/actions (bug #87).
+    directories: ['/', '/.github/actions/*']
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
