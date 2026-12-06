@@ -74,6 +74,25 @@ It needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (found on `PATH` or i
 pass `-Iscc <path>`). The installer script is `installer/make4k.iss`. The build copies the Visual C++ runtime DLLs
 from Visual Studio's redist folder next to `make4k.exe` and the face helper, so no separate runtime install is needed.
 
+### Release
+
+Pushing a version tag publishes a GitHub Release (`.github/workflows/release.yml`):
+
+1. Bump `version:` in `pubspec.yaml` (for example `1.2.0+3`) and commit it to `main`.
+2. Tag that commit with the same version and push the tag:
+
+   ```powershell
+   git tag v1.2.0
+   git push origin v1.2.0
+   ```
+
+The workflow checks that the tag matches `pubspec.yaml` (and fails if not), runs analyze, build and tests like CI,
+packages with `tools/package.ps1`, and creates the release with the installer, the portable zip and
+`SHA256SUMS.txt`, plus generated notes and an install note. A tag with a suffix such as `v1.2.0-beta.1` becomes a
+pre-release. Running the workflow by hand from the Actions tab is a dry run: it builds and packages, and attaches the
+files to the run instead of releasing. `tools/release_check.ps1` holds the tag check, checksums and notes
+(tested by `tools/release_check_test.ps1`).
+
 `tools/make4k_prototype.ps1` is a PowerShell prototype of the upscaling pipeline, kept as a reference.
 
 ## License

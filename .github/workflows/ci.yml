@@ -11,30 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.38.9
-          cache: true
-
-      - uses: actions/cache@v6
-        with:
-          path: |
-            engine
-            build_deps
-          key: engine-${{ hashFiles('tools/fetch_engine.ps1', 'tools/convert_srvgg.py') }}
-
-      - name: Fetch the AI engine and face models
+      - name: Test the release helper script
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}  # the face model is a release asset of this repo
-        run: ./tools/fetch_engine.ps1
+        run: ./tools/release_check_test.ps1
 
-      - run: flutter pub get
-      - run: flutter analyze
-      # Build first: the face tests run the helper the build puts in build/.
-      - run: flutter build windows --release
-      - run: flutter test
+      # Flutter, engine, analyze, build, test (shared with release.yml).
+      - uses: ./.github/actions/build-and-test
 
       - uses: actions/upload-artifact@v7
         with:

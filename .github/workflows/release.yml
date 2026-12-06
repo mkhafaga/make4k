@@ -1,0 +1,98 @@
+name: Release
+
+# Pushing a tag like v1.2.3 (matching "version: 1.2.3+N" in pubspec.yaml) builds, tests and packages Make4K and
+# publishes a GitHub Release with the installer, the portable zip and SHA256SUMS.txt. Tags with a hyphen
+# (v1.2.3-beta.1) become pre-releases. Run it by hand (workflow_dispatch) for a dry run: same build and
+# packaging, files uploaded as a workflow artifact, no release.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+# Read-only by default: only the publish job, which runs no build code, gets a token that can write.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # Only set for tag pushes; release_check.ps1 skips the tag check when it is empty.
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Fail fast, before the long build, if the tag and pubspec.yaml disagree.
+      - name: Check the tag matches pubspec.yaml
+        if: env.RELEASE_TAG != ''
+        shell: pwsh
+        run: ./tools/release_check.ps1 -Tag $env:RELEASE_TAG
+
+      - uses: ./.github/actions/build-and-test
+
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed ($LASTEXITCODE)" }
+          }
+
+      - name: Package installer and portable zip
+        shell: pwsh
+        run: ./tools/package.ps1 -SkipBuild
+
+      - name: Checksums and release notes
+        id: meta
+        shell: pwsh
+        run: ./tools/release_check.ps1 -Tag $env:RELEASE_TAG -DistDir dist -NotesFile dist/release-notes.md
+
+      # The release files for the publish job; on a manual run (dry run) this artifact is the result.
+      - name: Upload release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: make4k-${{ steps.meta.outputs.version }}-release
+          path: |
+            dist/Make4K-${{ steps.meta.outputs.version }}-setup.exe
+            dist/Make4K-${{ steps.meta.outputs.version }}-portable.zip
+            dist/SHA256SUMS.txt
+            dist/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    # Tag pushes only, and only after the build job (tag check, analyze, build, test, package) succeeded.
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # gh release create
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: make4k-${{ needs.build.outputs.version }}-release
+          path: dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --generate-notes --notes-file dist/release-notes.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "$TAG" "dist/Make4K-$VERSION-setup.exe" "dist/Make4K-$VERSION-portable.zip" \
+            dist/SHA256SUMS.txt --title "Make4K ${TAG#v}" "${flags[@]}"

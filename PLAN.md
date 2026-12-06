@@ -93,7 +93,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [x] T: Version number shown in the app (About button and title tooltip, from the pubspec version via the runner)
 
 **S4.2 Release automation.** As a developer, tagging a version publishes a release.
-- [ ] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release
+- [x] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release (plus SHA256SUMS.txt; manual run is a dry run)
 
 **S4.3 Explorer right-click "Make 4K" (optional).** As a user, I can upscale without opening the app.
 - [ ] T: Installer registers a per-user context-menu entry that opens the app with the files
