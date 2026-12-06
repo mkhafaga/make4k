@@ -20,7 +20,7 @@ typedef CompareLoader = Future<CompareImages> Function(String originalPath, Stri
 
 // Isolate jobs, built in top-level functions so the closures capture only
 // plain values (see upscale_pipeline.dart).
-Future<int> _orientationInIsolate(String path) => Isolate.run(() => readExifOrientation(path));
+Future<bool> _needsOwnDecoderInIsolate(String path) => Isolate.run(() => needsOwnDecoder(path));
 
 Future<UprightPixels> _uprightInIsolate(String path, int? maxWidth, int? maxHeight) =>
     Isolate.run(() => decodeUprightRgba(path, maxWidth: maxWidth, maxHeight: maxHeight));
@@ -41,9 +41,9 @@ Future<CompareImages> loadCompareImages(String originalPath, String resultPath) 
 
 /// Decodes [path] upright, no larger than [maxWidth] × [maxHeight].
 Future<ShownImage> loadShownImage(String path, {int? maxWidth, int? maxHeight}) async {
-  // JPEGs tagged as rotated are decoded in an isolate with the EXIF rotation
-  // applied; everything else goes through Flutter's fast native decoder.
-  if (await _orientationInIsolate(path) != 1) {
+  // JPEGs tagged as rotated and BMPs are decoded in an isolate the way the
+  // pipeline reads them; everything else goes through Flutter's fast native decoder.
+  if (await _needsOwnDecoderInIsolate(path)) {
     final px = await _uprightInIsolate(path, maxWidth, maxHeight);
     final image = await _fromPixels(px.rgba, px.width, px.height);
     return (image: image, sourceWidth: px.sourceWidth, sourceHeight: px.sourceHeight);
@@ -73,6 +73,21 @@ Future<ShownImage> loadShownImage(String path, {int? maxWidth, int? maxHeight}) 
     }
   } finally {
     descriptor.dispose();
+  }
+}
+
+/// True when [path] must be decoded with [decodeUprightRgba] to look as the
+/// pipeline saw it: JPEGs with an EXIF rotation, and BMPs (Flutter shows a
+/// 32-bit BMP whose fourth byte is always 0 as invisible; the pipeline treats
+/// it as opaque).
+bool needsOwnDecoder(String path) {
+  if (readExifOrientation(path) != 1) return true;
+  final file = File(path).openSync();
+  try {
+    final head = file.readSync(2);
+    return head.length == 2 && head[0] == 0x42 && head[1] == 0x4D; // "BM"
+  } finally {
+    file.closeSync();
   }
 }
 

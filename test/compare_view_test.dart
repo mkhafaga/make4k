@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -276,6 +277,33 @@ void main() {
       final images = await loadCompareImages(big, small);
       expect((images.original.image.width, images.original.image.height), (200, 150));
       expect((images.original.sourceWidth, images.original.sourceHeight), (400, 300));
+      images.original.image.dispose();
+      images.result.image.dispose();
+    });
+
+    test('a 32-bit BMP whose fourth byte is always 0 shows opaque, as the pipeline treats it', () async {
+      final bmp = p.join(tmp.path, 'zero_alpha.bmp');
+      final image = img.Image(width: 8, height: 8, numChannels: 4)..clear(img.ColorRgba8(200, 20, 30, 0));
+      File(bmp).writeAsBytesSync(img.encodeBmp(image));
+
+      final images = await loadCompareImages(bmp, resultPath);
+      final pixels = (await images.original.image.toByteData())!;
+      expect([for (var i = 0; i < 4; i++) pixels.getUint8(i)], [200, 20, 30, 255]);
+      images.original.image.dispose();
+      images.result.image.dispose();
+    });
+
+    test('a half-transparent BMP keeps its colours', () async {
+      final bmp = p.join(tmp.path, 'half.bmp');
+      final image = img.Image(width: 8, height: 8, numChannels: 4)..clear(img.ColorRgba8(200, 20, 30, 128));
+      File(bmp).writeAsBytesSync(img.encodeBmp(image));
+
+      final images = await loadCompareImages(bmp, resultPath);
+      final pixels = (await images.original.image.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!;
+      final got = [for (var i = 0; i < 4; i++) pixels.getUint8(i)];
+      for (final (i, want) in [200, 20, 30, 128].indexed) {
+        expect(got[i], closeTo(want, 2), reason: 'channel $i of $got');
+      }
       images.original.image.dispose();
       images.result.image.dispose();
     });
