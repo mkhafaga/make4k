@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import '../pipeline/upscale_plan.dart';
 import 'compare_images.dart';
 import 'compare_transform.dart';
 
@@ -15,22 +16,30 @@ import 'compare_transform.dart';
 /// same detail lines up. Wheel zooms around the cursor, dragging pans, and
 /// dragging near the divider moves it.
 class CompareView extends StatefulWidget {
-  const CompareView({super.key, required this.originalPath, required this.resultPath, this.loader});
+  const CompareView({super.key, required this.originalPath, required this.resultPath, this.loader, this.shape});
 
   final String originalPath;
   final String resultPath;
+
+  /// Where the original lies in the result (Fit and Fill, S2.2); null when
+  /// it covers the whole result.
+  final ShapePlan? shape;
 
   /// Loads the images; defaults to [loadCompareImages].
   final CompareLoader? loader;
 
   /// Opens the view over the whole window.
-  static Future<void> open(BuildContext context, {required String originalPath, required String resultPath}) =>
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          fullscreenDialog: true,
-          builder: (_) => CompareView(originalPath: originalPath, resultPath: resultPath),
-        ),
-      );
+  static Future<void> open(
+    BuildContext context, {
+    required String originalPath,
+    required String resultPath,
+    ShapePlan? shape,
+  }) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => CompareView(originalPath: originalPath, resultPath: resultPath, shape: shape),
+    ),
+  );
 
   @override
   State<CompareView> createState() => CompareViewState();
@@ -96,7 +105,8 @@ class CompareViewState extends State<CompareView> {
       return;
     }
     try {
-      final images = await (widget.loader ?? loadCompareImages)(widget.originalPath, widget.resultPath);
+      final load = widget.loader ?? (String o, String r) => loadCompareImages(o, r, shape: widget.shape);
+      final images = await load(widget.originalPath, widget.resultPath);
       if (!mounted) {
         images.original.image.dispose();
         images.result.image.dispose();
@@ -335,6 +345,7 @@ class CompareViewState extends State<CompareView> {
                     dividerX: x,
                     devicePixelRatio: _dpr,
                     checker: _checker,
+                    shape: widget.shape,
                   ),
                 ),
               ),
@@ -413,7 +424,11 @@ class ComparePainter extends CustomPainter {
     required this.dividerX,
     required this.devicePixelRatio,
     this.checker,
+    this.shape,
   });
+
+  /// Where the original lies in the result; null: it covers all of it.
+  final ShapePlan? shape;
 
   final ui.Image original;
   final ui.Image result;
@@ -445,14 +460,29 @@ class ComparePainter extends CustomPainter {
     // smoothed. The original is always smoothed: it is being enlarged a lot.
     final resultQuality = transform.zoom(devicePixelRatio) > 1.001 ? FilterQuality.none : FilterQuality.medium;
 
+    // The original goes where it lies in the result: for Fill only its kept
+    // part is drawn, for Fit it fills only the image's place, and the result's
+    // blurred bars stay visible around it on both sides of the divider.
+    var originalSrc = Rect.fromLTWH(0, 0, original.width.toDouble(), original.height.toDouble());
+    var originalDst = dst;
+    final plan = shape;
+    if (plan != null) {
+      final sx = original.width / plan.sourceWidth, sy = original.height / plan.sourceHeight;
+      final c = plan.crop, i = plan.image;
+      originalSrc = Rect.fromLTWH(c.left * sx, c.top * sy, c.width * sx, c.height * sy);
+      final rx = dst.width / plan.width, ry = dst.height / plan.height;
+      originalDst = Rect.fromLTWH(dst.left + i.left * rx, dst.top + i.top * ry, i.width * rx, i.height * ry);
+    }
+    final left = Rect.fromLTRB(view.left, view.top, dividerX, view.bottom);
+    if (originalDst != dst) {
+      canvas.save();
+      canvas.clipPath(Path.combine(PathOperation.difference, Path()..addRect(left), Path()..addRect(originalDst)));
+      canvas.drawImageRect(result, Offset.zero & image, dst, Paint()..filterQuality = resultQuality);
+      canvas.restore();
+    }
     canvas.save();
-    canvas.clipRect(Rect.fromLTRB(view.left, view.top, dividerX, view.bottom));
-    canvas.drawImageRect(
-      original,
-      Rect.fromLTWH(0, 0, original.width.toDouble(), original.height.toDouble()),
-      dst,
-      Paint()..filterQuality = FilterQuality.high,
-    );
+    canvas.clipRect(left);
+    canvas.drawImageRect(original, originalSrc, originalDst, Paint()..filterQuality = FilterQuality.high);
     canvas.restore();
 
     canvas.save();
@@ -468,6 +498,7 @@ class ComparePainter extends CustomPainter {
       old.transform != transform ||
       old.dividerX != dividerX ||
       old.devicePixelRatio != devicePixelRatio ||
+      old.shape != shape ||
       old.checker != checker;
 }
 

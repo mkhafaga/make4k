@@ -32,10 +32,13 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 
 **S2.2 Output shape options (v1.0).** As a user, I choose how non-16:9 images become 4K.
 (The choice belongs in the S3.4 Settings dialog and must be remembered there too.)
-- [ ] T: Long side 3840 (keep shape, default)
-- [ ] T: Fit 3840×2160 with blurred background
-- [ ] T: Fill 3840×2160 with centred crop
-- [ ] T: Auto-swap to 2160×3840 for portrait images
+- [x] T: Long side 3840 (keep shape, default)
+- [x] T: Fit 3840×2160 with blurred background (darkened, blurred at 1/16 size; transparent bars for images with
+  transparency; detail boost only on the image, not the bars; AI passes planned for the size the image is shown at)
+- [x] T: Fill 3840×2160 with centred crop (cropped while decoding, before AI passes and face restoration, so passes are
+  planned for the kept part and face boxes line up)
+- [x] T: Auto-swap to 2160×3840 for portrait images (an option for Fit/Fill, on by default; Settings dialog "Shape of
+  4K images", remembered in settings.json; the queue shows the target size)
 
 **S2.3 Photo vs art model (v1.0).** As a user, I pick the model that suits my image.
 - [x] T: Photo (`realesrgan-x4plus`) and Art/anime (`realesrgan-x4plus-anime`) options (done with S2.6's picker)
@@ -83,8 +86,8 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 **S3.4 Settings (v1.0).** As a user, my choices are remembered.
 - [x] T: Settings panel: model, shape, format (JPG/PNG), JPG quality, output folder (gear button opens a dialog
   with format: Same as original / JPEG / PNG, JPEG quality 60-100 and output folder; model, Detail boost and
-  Restore faces stay in the bottom bar. Shape is left out until S2.2 is built: add it to the dialog and to
-  AppSettings then)
+  Restore faces stay in the bottom bar. Shape was added with S2.2: Keep shape / Fit 16:9 / Fill 16:9 and
+  the portrait swap, at the top of the dialog)
 - [x] T: Persist settings between launches (%APPDATA%\Make4K\settings.json, written atomically, defaults on a
   missing or corrupt file; window size, position and maximized state in window.json beside it, saved by the
   Windows runner)

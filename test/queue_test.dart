@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/pipeline/image_ops.dart';
+import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:make4k/queue/failure_log.dart';
 import 'package:make4k/queue/image_header.dart';
 import 'package:make4k/queue/queue_controller.dart';
+import 'package:make4k/queue/queue_view.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -63,6 +65,31 @@ void main() {
     expect(isSupportedImage('a.webp'), isTrue);
     expect(isSupportedImage('a.txt'), isFalse);
     expect(isSupportedImage('a.heic'), isFalse);
+  });
+
+  test('planned work follows the output shape', () async {
+    final q = QueueController();
+    var notified = 0;
+    q.addListener(() => notified++);
+    await q.addPaths([write('wide.png', img.encodePng(img.Image(width: 800, height: 600)))]);
+    final wide = q.items.single;
+    expect(describeItem(wide), '800 × 600 → 3840 × 2880 · 2 × 4× AI');
+
+    final before = notified;
+    q.output = const OutputOptions(shape: OutputShape.fit);
+    expect(notified, before + 1);
+    expect(describeItem(wide), '800 × 600 → 3840 × 2160 (fit) · 4× AI');
+    q.output = const OutputOptions(shape: OutputShape.fit);
+    expect(notified, before + 1, reason: 'no change, no notification');
+
+    // Images added later follow the current shape too.
+    await q.addPaths([write('tall.png', img.encodePng(img.Image(width: 600, height: 800)))]);
+    final tall = q.items.last;
+    expect(tall.outputDims, (width: 2160, height: 3840));
+    q.output = const OutputOptions(shape: OutputShape.fill, swapPortrait: false);
+    expect(tall.outputDims, (width: 3840, height: 2160));
+    expect(describeItem(wide), '800 × 600 → 3840 × 2160 (fill) · 2 × 4× AI');
+    expect(wide.aiPasses, 2);
   });
 
   group('QueueController.addPaths', () {

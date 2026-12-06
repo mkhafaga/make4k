@@ -48,8 +48,9 @@ typedef ImageDims = ({int width, int height, bool hasAlpha});
 
 /// What [decodeUpright] found: the upright size of the original, whether it
 /// has transparency, and a note for the user (e.g. only the first frame of an
-/// animation was used).
-typedef SourceInfo = ({int width, int height, bool hasAlpha, String? note});
+/// animation was used). [workWidth] x [workHeight] is the size of the PNG it
+/// wrote (cropped for Fill, shrunk when larger than needed).
+typedef SourceInfo = ({int width, int height, bool hasAlpha, String? note, int workWidth, int workHeight});
 
 const damagedMessage = 'The image file is damaged or incomplete';
 
@@ -158,8 +159,13 @@ ImageDims _dims(img.Image i) => (width: i.width, height: i.height, hasAlpha: i.h
 
 /// Decodes the first frame of the original image at [path]. JPEGs much larger
 /// than 4K are decoded at 1/2, 1/4 or 1/8 scale, which saves most of the
-/// memory and time and loses nothing, as the result is 4K anyway.
-({img.Image image, String? note, int scale, int width, int height, bool bmp}) _readSource(String path) {
+/// memory and time and loses nothing, as the result is 4K anyway: the longest
+/// side stays at least [neededLongSide] (given the stored width and height;
+/// 3840 when null).
+({img.Image image, String? note, int scale, int width, int height, bool bmp}) _readSource(
+  String path, {
+  int Function(int width, int height)? neededLongSide,
+}) {
   final Uint8List bytes;
   try {
     bytes = File(path).readAsBytesSync();
@@ -184,7 +190,8 @@ ImageDims _dims(img.Image i) => (width: i.width, height: i.height, hasAlpha: i.h
     var scale = 1;
     if (decoder is img.JpegDecoder) {
       final long = info.width > info.height ? info.width : info.height;
-      while (scale < 8 && long / (scale * 2) >= target4K) {
+      final needed = neededLongSide?.call(info.width, info.height) ?? target4K;
+      while (scale < 8 && long / (scale * 2) >= needed) {
         scale *= 2;
       }
       image = img.JpegDecoder(scale: scale).decode(bytes);
@@ -244,8 +251,32 @@ bool _alphaAll(img.Image rgba, int value) {
 /// output of some models (realesr-general-x4v3). For images with alpha,
 /// [dstPng] gets the colours only and [alphaPng] the alpha channel as a
 /// greyscale PNG, which [saveFinal4K] scales and puts back.
-SourceInfo decodeUpright(String src, String dstPng, {String? alphaPng}) {
-  final source = _readSource(src);
+///
+/// [shape] and [swapPortrait] are the output shape (S2.2): with Fill only the
+/// part that ends up in the result is kept (before any shrinking, so no
+/// detail is lost), and nothing is shrunk below the size it is shown at.
+SourceInfo decodeUpright(
+  String src,
+  String dstPng, {
+  String? alphaPng,
+  OutputShape shape = OutputShape.longSide,
+  bool swapPortrait = true,
+}) {
+  ShapePlan planFor(int w, int h) =>
+      planShape(w, h, shape, portraitFrame: usesPortraitFrame(w, h, shape, swapPortrait: swapPortrait));
+  // Longest side the whole image needs so its used part is shown at full
+  // size. The EXIF rotation isn't known yet: either way round is covered.
+  int neededLongSide(int w, int h) {
+    if (shape == OutputShape.longSide) return target4K;
+    int need(int w, int h) {
+      final plan = planFor(w, h);
+      return (math.max(w, h) * plan.image.width / plan.crop.width).ceil();
+    }
+
+    return math.max(need(w, h), need(h, w));
+  }
+
+  final source = _readSource(src, neededLongSide: neededLongSide);
   var upright = img.bakeOrientation(source.image);
   // Report the original's full size, also when a JPEG was decoded at reduced
   // scale (rotated by 90 degrees if the orientation swapped the sides; the
@@ -266,9 +297,26 @@ SourceInfo decodeUpright(String src, String dstPng, {String? alphaPng}) {
     hasAlpha = false;
     upright = upright.convert(numChannels: 3);
   }
-  if (full.width > target4K || full.height > target4K) {
-    final size = outputSize(full.width, full.height);
-    upright = _resize(upright, size.width, size.height);
+  final plan = planFor(full.width, full.height);
+  final crop = plan.crop;
+  if (crop.width != full.width || crop.height != full.height) {
+    // Fill: keep the centre part. A JPEG decoded at reduced scale is smaller
+    // than the original; the rectangle is scaled to match.
+    final sx = upright.width / full.width, sy = upright.height / full.height;
+    final left = (crop.left * sx).round().clamp(0, upright.width - 1);
+    final top = (crop.top * sy).round().clamp(0, upright.height - 1);
+    upright = img.copyCrop(
+      upright,
+      x: left,
+      y: top,
+      width: (crop.width * sx).round().clamp(1, upright.width - left),
+      height: (crop.height * sy).round().clamp(1, upright.height - top),
+    );
+  }
+  // Larger than it will be shown: shrink now, so the rest of the pipeline
+  // never holds a huge image. (Long side: images over 4K become 4K here.)
+  if (crop.width > plan.image.width || crop.height > plan.image.height) {
+    upright = _resize(upright, plan.image.width, plan.image.height);
   }
 
   final w = upright.width, h = upright.height;
@@ -292,12 +340,11 @@ SourceInfo decodeUpright(String src, String dstPng, {String? alphaPng}) {
     if (upright.numChannels != 3) upright = upright.convert(numChannels: 3);
     File(dstPng).writeAsBytesSync(img.encodePng(upright, level: 1));
   }
-  return (width: full.width, height: full.height, hasAlpha: hasAlpha, note: source.note);
+  return (width: full.width, height: full.height, hasAlpha: hasAlpha, note: source.note, workWidth: w, workHeight: h);
 }
 
-/// Returns [rgb] with the greyscale PNG [alphaPng], scaled to fit, as alpha.
-img.Image _withAlpha(img.Image rgb, String alphaPng) {
-  final alpha = _resize(_read(alphaPng), rgb.width, rgb.height);
+/// Returns [rgb] with the greyscale [alpha] (the same size) as alpha.
+img.Image _withAlpha(img.Image rgb, img.Image alpha) {
   final a = alpha.numChannels == 1 && alpha.format == img.Format.uint8
       ? alpha.toUint8List()
       : Uint8List.fromList([for (final px in alpha) px.r.toInt()]);
@@ -339,12 +386,60 @@ ImageDims resizeTo(String src, String dstPng, int width, int height) {
   return _dims(out);
 }
 
-/// Resizes [src] to 4K (longest side exactly 3840) and saves it to [dst] as
-/// JPEG (at [jpegQuality], 1-100) or PNG, sharpened with [applyDetailBoost]
-/// when [detailBoost] is on. Writes to a temporary `.part` file first so a
+img.Image _crop(img.Image image, PixelRect r) {
+  if (r.left == 0 && r.top == 0 && r.width == image.width && r.height == image.height) return image;
+  return img.copyCrop(image, x: r.left, y: r.top, width: r.width, height: r.height);
+}
+
+/// How much darker Fit's blurred background is than the image (0-1).
+const fitBackgroundBrightness = 0.65;
+
+/// Fit's background: [image] scaled to cover [width] x [height], strongly
+/// blurred and darkened. Blurred at 1/16 size and enlarged smoothly, which
+/// is far cheaper than blurring at 4K and looks the same.
+img.Image blurredBackground(img.Image image, int width, int height) {
+  final sw = math.max(1, width ~/ 16), sh = math.max(1, height ~/ 16);
+  var small = _resize(_crop(image, coverCrop(image.width, image.height, width, height)), sw, sh);
+  if (small.numChannels != 3 || small.format != img.Format.uint8 || small.hasPalette) {
+    small = small.convert(format: img.Format.uint8, numChannels: 3);
+  } else {
+    small = small.clone();
+  }
+  small = img.gaussianBlur(small, radius: 4);
+  final px = small.toUint8List();
+  for (var i = 0; i < px.length; i++) {
+    px[i] = (px[i] * fitBackgroundBrightness).round();
+  }
+  return img.copyResize(small, width: width, height: height, interpolation: img.Interpolation.linear);
+}
+
+/// Copies [image] into [canvas] (same channel count, 8-bit) at [left], [top].
+void _paste(img.Image canvas, img.Image image, int left, int top) {
+  final ch = canvas.numChannels;
+  final dst = canvas.toUint8List(), src = image.toUint8List();
+  final rowBytes = image.width * ch;
+  for (var y = 0; y < image.height; y++) {
+    final d = ((top + y) * canvas.width + left) * ch;
+    dst.setRange(d, d + rowBytes, src, y * rowBytes);
+  }
+}
+
+/// Resizes [src] to its 4K result and saves it to [dst] as JPEG (at
+/// [jpegQuality], 1-100) or PNG, sharpened with [applyDetailBoost] when
+/// [detailBoost] is on. Writes to a temporary `.part` file first so a
 /// failure never leaves a half-written result. Throws [SaveException] when
 /// the file can't be written; [inOutputFolder] says whether [dst] is in the
 /// output folder chosen in settings (for the reason shown to the user).
+///
+/// [shape] and [portraitFrame] give the result's shape ([planShape]):
+/// - Long side: the longest side becomes exactly 3840.
+/// - Fill: [src] already has the frame's shape (cropped by [decodeUpright]);
+///   it is scaled to the frame, after trimming a rounding pixel if needed.
+/// - Fit: [src] is scaled to fit and centred on a blurred, darkened copy of
+///   itself ([blurredBackground]); with transparency ([alphaPng]) the empty
+///   area is left transparent instead.
+/// Detail boost runs on the image before it is framed, so the blurred
+/// background isn't sharpened.
 ImageDims saveFinal4K(
   String src,
   String dst, {
@@ -353,12 +448,35 @@ ImageDims saveFinal4K(
   bool detailBoost = false,
   String? alphaPng,
   bool inOutputFolder = false,
+  OutputShape shape = OutputShape.longSide,
+  bool portraitFrame = false,
 }) {
   final image = _read(src);
-  final size = outputSize(image.width, image.height);
-  var out = _resize(image, size.width, size.height);
-  if (detailBoost) out = applyDetailBoost(out);
-  if (alphaPng != null) out = _withAlpha(out, alphaPng);
+  final plan = planShape(image.width, image.height, shape, portraitFrame: portraitFrame);
+  final placed = plan.image;
+  final resized = _resize(_crop(image, plan.crop), placed.width, placed.height);
+  var out = detailBoost ? applyDetailBoost(resized) : resized;
+  if (alphaPng != null) {
+    // The alpha PNG has the source's size; it is cropped like the image.
+    var alpha = _read(alphaPng);
+    if (!plan.cropsNothing) alpha = _crop(_resize(alpha, image.width, image.height), plan.crop);
+    out = _withAlpha(out, _resize(alpha, placed.width, placed.height));
+  }
+  if (plan.hasBackground) {
+    final img.Image canvas;
+    if (alphaPng != null) {
+      // Transparent images keep a transparent background: a blurred copy
+      // would fill in what the transparency leaves open.
+      canvas = img.Image(width: plan.width, height: plan.height, numChannels: 4);
+    } else {
+      canvas = blurredBackground(resized, plan.width, plan.height);
+    }
+    if (out.numChannels != canvas.numChannels || out.format != img.Format.uint8 || out.hasPalette) {
+      out = out.convert(format: img.Format.uint8, numChannels: canvas.numChannels);
+    }
+    _paste(canvas, out, placed.left, placed.top);
+    out = canvas;
+  }
   final bytes = jpeg ? img.encodeJpg(out, quality: jpegQuality.clamp(1, 100)) : img.encodePng(out, level: 6);
   final part = File('$dst.part');
   try {

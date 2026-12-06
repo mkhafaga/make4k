@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:make4k/compare/compare_images.dart';
 import 'package:make4k/compare/compare_transform.dart';
 import 'package:make4k/compare/compare_view.dart';
+import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -302,6 +303,28 @@ void main() {
       images.result.image.dispose();
     });
 
+    test('with Fill, a large original keeps the pixels its kept part is shown with', () async {
+      // An 800 x 800 original filled into 16:9: its middle 800 x 450 covers
+      // the whole 384 x 216 result, so it is decoded at 384 x 384 (not
+      // squeezed into 216 x 216 and then enlarged, which looked soft).
+      final big = p.join(tmp.path, 'square.png');
+      File(big).writeAsBytesSync(img.encodePng(img.Image(width: 800, height: 800)));
+      final small = p.join(tmp.path, 'square_4K.png');
+      File(small).writeAsBytesSync(img.encodePng(img.Image(width: 384, height: 216)));
+
+      final shape = planShape(800, 800, OutputShape.fill);
+      final images = await loadCompareImages(big, small, shape: shape);
+      expect((images.original.image.width, images.original.image.height), (384, 384));
+      images.original.image.dispose();
+      images.result.image.dispose();
+
+      // Without a shape (older results), as before: no larger than the result.
+      final plain = await loadCompareImages(big, small);
+      expect((plain.original.image.width, plain.original.image.height), (216, 216));
+      plain.original.image.dispose();
+      plain.result.image.dispose();
+    });
+
     test('a 32-bit BMP whose fourth byte is always 0 shows opaque, as the pipeline treats it', () async {
       final bmp = p.join(tmp.path, 'zero_alpha.bmp');
       final image = img.Image(width: 8, height: 8, numChannels: 4)..clear(img.ColorRgba8(200, 20, 30, 0));
@@ -333,6 +356,77 @@ void main() {
       final bad = p.join(tmp.path, 'bad.png');
       File(bad).writeAsStringSync('not an image');
       await expectLater(loadCompareImages(originalPath, bad), throwsA(anything));
+    });
+  });
+  group('output shapes (S2.2): the original is drawn where it lies in the result', () {
+    /// A [w] x [h] image: [top] colour above the middle, [bottom] below.
+    Future<ui.Image> solid(int w, int h, Color top, Color bottom) {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder)
+        ..drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h / 2), Paint()..color = top)
+        ..drawRect(Rect.fromLTWH(0, h / 2, w.toDouble(), h / 2), Paint()..color = bottom);
+      return recorder.endRecording().toImage(w, h);
+    }
+
+    /// Paints [painter] at 384 x 216 and returns the colour at each point.
+    Future<List<Color>> colours(ComparePainter painter, List<Offset> points) async {
+      final recorder = ui.PictureRecorder();
+      painter.paint(Canvas(recorder), const Size(384, 216));
+      final shot = await recorder.endRecording().toImage(384, 216);
+      final bytes = (await shot.toByteData())!;
+      shot.dispose();
+      return [
+        for (final pt in points)
+          () {
+            final i = (pt.dy.toInt() * 384 + pt.dx.toInt()) * 4;
+            return Color.fromARGB(255, bytes.getUint8(i), bytes.getUint8(i + 1), bytes.getUint8(i + 2));
+          }(),
+      ];
+    }
+
+    const red = Color(0xFFFF0000), green = Color(0xFF00FF00), blue = Color(0xFF0000FF);
+
+    testWidgets("Fit: the original in the middle, the result's bars around it", (tester) async {
+      await tester.runAsync(() async {
+        final original = await solid(40, 30, red, red);
+        final result = await solid(384, 216, blue, blue);
+        // 4:3 in 3840 x 2160: the image is at 480..3360, here 48..336.
+        final painter = ComparePainter(
+          original: original,
+          result: result,
+          transform: const CompareTransform(scale: 1, offset: Offset.zero),
+          dividerX: 384, // all original
+          devicePixelRatio: 1,
+          shape: planShape(40, 30, OutputShape.fit),
+        );
+        final c = await colours(painter, const [Offset(20, 100), Offset(60, 100), Offset(192, 10), Offset(360, 200)]);
+        expect(c, [blue, red, red, blue]);
+      });
+    });
+
+    testWidgets('Fill: only the kept part of the original, stretched to the frame', (tester) async {
+      await tester.runAsync(() async {
+        // 40x40, red top half, green bottom half. Fill keeps rows 9..31, so
+        // the edge stays in the middle and both colours reach the frame's edges.
+        final original = await solid(40, 40, red, green);
+        final result = await solid(384, 216, blue, blue);
+        final painter = ComparePainter(
+          original: original,
+          result: result,
+          transform: const CompareTransform(scale: 1, offset: Offset.zero),
+          dividerX: 384,
+          devicePixelRatio: 1,
+          shape: planShape(40, 40, OutputShape.fill),
+        );
+        final c = await colours(painter, const [
+          Offset(5, 2),
+          Offset(380, 2),
+          Offset(192, 90),
+          Offset(192, 126),
+          Offset(5, 213),
+        ]);
+        expect(c, [red, red, red, green, green]);
+      });
     });
   });
 }

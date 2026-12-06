@@ -110,7 +110,12 @@ class QueueList extends StatelessWidget {
           onCancel: controller.cancelCurrent,
           onShowInFolder: () => onShowInFolder(item.result!.outputPath),
           onOpen: () => onOpen(item.result!.outputPath),
-          onCompare: () => CompareView.open(context, originalPath: item.path, resultPath: item.result!.outputPath),
+          onCompare: () => CompareView.open(
+            context,
+            originalPath: item.path,
+            resultPath: item.result!.outputPath,
+            shape: item.result!.shape,
+          ),
           onShowLog: onShowLog,
         );
       },
@@ -119,9 +124,10 @@ class QueueList extends StatelessWidget {
 }
 
 String _plan(QueueItem item) {
-  final out = item.outputDims!;
-  return '${item.width} × ${item.height} → ${out.width} × ${out.height} · '
-      '${describePlan(item.aiPasses!)}';
+  final plan = item.shapePlan!;
+  final shape = describeShape(item.output.shape);
+  return '${item.width} × ${item.height} → ${plan.width} × ${plan.height}${shape == null ? '' : ' ($shape)'} · '
+      '${describePlan(plan.aiPasses)}';
 }
 
 /// One line about the image: its plan, progress, result or problem.

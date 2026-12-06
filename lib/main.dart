@@ -101,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _drops = widget.host.droppedFiles.listen(_add);
+    _queue.output = _settings.output; // the list shows planned work for these settings
     _queue.addListener(_changed);
     widget.engine.probe().then((s) {
       if (mounted) setState(() => _status = s);
@@ -123,6 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _update(AppSettings s) {
     if (_queue.isRunning || s == _settings) return;
     setState(() => _settings = s);
+    _queue.output = s.output;
     widget.settings?.save(s);
   }
 
