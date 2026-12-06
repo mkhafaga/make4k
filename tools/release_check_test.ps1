@@ -108,6 +108,30 @@ try {
     Assert (-not $text.Contains("`r")) 'notes have CR line endings'
   }
 
+  # Bug #59: a pre-release must not publish files named like the final release.
+  Test-Case 'a pre-release names its files, sums, note and version output after the tag' {
+    $pre = Join-Path $work 'pre'
+    New-Item -ItemType Directory $pre | Out-Null
+    [IO.File]::WriteAllText((Join-Path $pre 'Make4K-1.2.3-setup.exe'), 'setup')
+    [IO.File]::WriteAllText((Join-Path $pre 'Make4K-1.2.3-portable.zip'), 'zip')
+    $notes = Join-Path $pre 'notes.md'
+    $r = Invoke-Check @('-Pubspec', $pubspec, '-Tag', 'v1.2.3-rc.1', '-DistDir', $pre, '-NotesFile', $notes)
+    Assert ($r.Code -eq 0) "exit $($r.Code): $($r.Log)"
+    Assert ($r.Outputs.version -eq '1.2.3-rc.1') "version output '$($r.Outputs.version)'"
+    Assert ($r.Outputs.prerelease -eq 'true') "prerelease output '$($r.Outputs.prerelease)'"
+    foreach ($kind in 'setup.exe', 'portable.zip') {
+      Assert (Test-Path (Join-Path $pre "Make4K-1.2.3-rc.1-$kind")) "Make4K-1.2.3-rc.1-$kind missing"
+      Assert (-not (Test-Path (Join-Path $pre "Make4K-1.2.3-$kind"))) "Make4K-1.2.3-$kind still there"
+    }
+    $sums = [IO.File]::ReadAllText((Join-Path $pre 'SHA256SUMS.txt'))
+    Assert ($sums -match '  Make4K-1\.2\.3-rc\.1-setup\.exe\n' -and $sums -notmatch '1\.2\.3-setup') "sums: $sums"
+    $text = [IO.File]::ReadAllText($notes)
+    Assert ($text -match 'Make4K 1\.2\.3-rc\.1 for' -and $text -match 'Make4K-1\.2\.3-rc\.1-portable\.zip') "notes: $text"
+    # Running it again (files already renamed) still works.
+    $r = Invoke-Check @('-Pubspec', $pubspec, '-Tag', 'v1.2.3-rc.1', '-DistDir', $pre)
+    Assert ($r.Code -eq 0) "second run exit $($r.Code): $($r.Log)"
+  }
+
   Test-Case 'relative paths resolve against the PowerShell location' {
     # In-process from a location that differs from the process folder, as in an interactive session after cd.
     $rel = Join-Path $work 'rel'
