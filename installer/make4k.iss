@@ -92,6 +92,8 @@ Filename: "{app}\make4k.exe"; Description: "{cm:LaunchProgram,Make4K}"; Flags: n
 const
   // Where Setup records this app's install (per user). Keep the GUID in step with AppId.
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{76554916-B721-46DA-BF9D-DB93568459C9}_is1';
+  // Held by a running make4k.exe; keep in step with windows/runner/main.cpp.
+  AppRunningMutex = 'Make4K.AppRunning';
 
 // True when Make4K is already installed in the folder being installed to, so
 // [InstallDelete] only ever clears a previous Make4K's own files.
@@ -102,4 +104,18 @@ begin
   Result := RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', Previous) and
     (CompareText(RemoveBackslashUnlessRoot(Previous), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) = 0) and
     FileExists(ExpandConstant('{app}\make4k.exe'));
+end;
+
+// The uninstaller doesn't close running apps the way Setup does (Restart
+// Manager), so a running Make4K would keep its files locked and they'd be
+// left behind with no uninstall entry. make4k.exe holds this mutex while it
+// runs (windows/runner/main.cpp); ask to close it first. A silent uninstall
+// stops instead (nonzero exit code) and removes nothing.
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  while Result and CheckForMutexes(AppRunningMutex) do
+    if UninstallSilent() or (MsgBox('Make4K is running. Close it, then click OK to uninstall it.',
+        mbError, MB_OKCANCEL) <> IDOK) then
+      Result := False;
 end;

@@ -63,6 +63,16 @@ void main() {
       expect(iss, contains('CurrentVersion\\Uninstall\\${appId}_is1'));
     });
 
+    // The uninstaller can't remove a running Make4K's files; the runner holds a
+    // mutex the uninstaller checks for (#43). The two names must match.
+    test('the uninstaller checks for the mutex a running Make4K holds', () {
+      final mutex = RegExp(r"AppRunningMutex = '([^']+)';").firstMatch(iss)!.group(1)!;
+      expect(iss, contains('function InitializeUninstall(): Boolean;'));
+      expect(iss, contains('CheckForMutexes(AppRunningMutex)'));
+      final runner = File(p.join('windows', 'runner', 'main.cpp')).readAsStringSync();
+      expect(runner, contains('CreateMutexW(nullptr, FALSE, L"$mutex")'));
+    });
+
     test('names the output after the pubspec version', () {
       expect(iss, contains('OutputBaseFilename=Make4K-{#AppVersion}-setup'));
       final pubspec = File('pubspec.yaml').readAsStringSync();

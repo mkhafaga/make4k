@@ -13,6 +13,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
+  // Tells the uninstaller (installer/make4k.iss) that Make4K is running, so it
+  // asks for the app to be closed instead of leaving its files behind. Windows
+  // closes the handle when the process exits. Keep the name in step with the
+  // installer's AppRunningMutex.
+  ::CreateMutexW(nullptr, FALSE, L"Make4K.AppRunning");
+
   // Put the app in a job object that ends its child processes when the app
   // exits, so an AI engine run never keeps going after Make4K is closed.
   // Processes that must outlive the app (opening a result in its default
