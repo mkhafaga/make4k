@@ -45,6 +45,11 @@ class _FakeHost implements NativeHost {
 
   @override
   Future<void> openFile(String path) async => opened.add(path);
+
+  String version = '1.4.2+7';
+
+  @override
+  Future<String> appVersion() async => version;
 }
 
 /// Finishes every image at once.
@@ -103,13 +108,15 @@ void main() {
       ..physicalSize = const Size(1100, 800)
       ..devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(Make4KApp(
-      engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
-      upscaler: upscaler,
-      host: host,
-      // Run file work inline: isolates don't advance under the test clock.
-      queue: QueueController(background: <R>(work) async => work()),
-    ));
+    await tester.pumpWidget(
+      Make4KApp(
+        engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
+        upscaler: upscaler,
+        host: host,
+        // Run file work inline: isolates don't advance under the test clock.
+        queue: QueueController(background: <R>(work) async => work()),
+      ),
+    );
     await tester.pump();
   }
 
@@ -291,12 +298,46 @@ void main() {
     expect(chip.selected, isFalse);
   });
 
+  group('version', () {
+    testWidgets('the About button shows the version from the runner', (tester) async {
+      await pumpApp(tester);
+      await tester.pump();
+      expect(find.byTooltip('About Make4K 1.4.2'), findsOneWidget);
+      expect(find.byTooltip('Make4K 1.4.2'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('About Make4K 1.4.2'));
+      await tester.pumpAndSettle();
+      expect(find.text('1.4.2 (build 7)'), findsOneWidget);
+      expect(find.textContaining('NerdyApps'), findsOneWidget);
+    });
+
+    testWidgets('an unknown version still gives a working About box', (tester) async {
+      host.version = '';
+      await pumpApp(tester);
+      await tester.pump();
+      await tester.tap(find.byTooltip('About Make4K'));
+      await tester.pumpAndSettle();
+      expect(find.text('unknown version'), findsOneWidget);
+    });
+
+    testWidgets('the About button is there with images in the list too', (tester) async {
+      host.nextPick = [makePng('a.png', 64, 48)];
+      await pumpApp(tester);
+      await tester.tap(find.text('Add images'));
+      await settle(tester);
+      expect(find.byTooltip('About Make4K 1.4.2'), findsOneWidget);
+    });
+  });
+
   group('engine status', () {
     testWidgets('shows the dedicated GPU in use', (tester) async {
-      await pumpApp(tester, status: EngineStatus.fromDevices(const [
-        GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
-        GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
-      ]));
+      await pumpApp(
+        tester,
+        status: EngineStatus.fromDevices(const [
+          GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
+          GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
+        ]),
+      );
       expect(find.text('AI runs on NVIDIA GeForce RTX 4070 Laptop GPU'), findsOneWidget);
     });
 

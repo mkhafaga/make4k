@@ -5,6 +5,9 @@ Make4K bundles the following third-party software. Their licenses follow.
 - realesrgan-ncnn-vulkan executable: MIT, https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan
 - ncnn inference framework: BSD-3-Clause, https://github.com/Tencent/ncnn
 - vcomp140.dll: Microsoft Visual C++ OpenMP runtime, redistributed under the Visual Studio redistributable terms
+- msvcp140.dll, msvcp140_1.dll, vcruntime140.dll, vcruntime140_1.dll (next to make4k.exe and in engine/faces): Microsoft Visual C++ runtime,
+  copied from Visual Studio's redist folder and redistributed under the Visual Studio redistributable ("Distributable Code") terms,
+  so Make4K runs without installing the Visual C++ Redistributable
 - GFPGAN v1.4 face restoration model (optional "Restore faces" feature): Apache-2.0 with third-party parts under their own licences (see the GFPGAN section below), https://github.com/TencentARC/GFPGAN
   (converted to ONNX by Make4K's tools/export_gfpgan.py from the official GFPGANv1.4.pth release file; the weights are unchanged, stored as 16-bit floats).
   Note: the model was trained on the FFHQ face dataset, whose images are licensed CC BY-NC-SA 4.0. Make4K is free and non-commercial.

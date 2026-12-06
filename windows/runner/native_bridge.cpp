@@ -12,6 +12,11 @@
 
 #include "utils.h"
 
+// FLUTTER_VERSION (pubspec "version", e.g. "1.2.0+3") is set by runner/CMakeLists.txt.
+#ifndef FLUTTER_VERSION
+#define FLUTTER_VERSION ""
+#endif
+
 using flutter::EncodableList;
 using flutter::EncodableValue;
 using Microsoft::WRL::ComPtr;
@@ -131,6 +136,8 @@ NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window)
           const bool ok = method == "showInFolder" ? ShowInFolder(wide)
                                                    : OpenWithDefaultApp(wide);
           result->Success(EncodableValue(ok));
+        } else if (method == "appVersion") {
+          result->Success(EncodableValue(std::string(FLUTTER_VERSION)));
         } else {
           result->NotImplemented();
         }

@@ -123,6 +123,39 @@ endif()
 install(DIRECTORY "${MAKE4K_ENGINE_DIR}/"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/engine"
   COMPONENT Runtime)
+# Microsoft Visual C++ runtime, deployed app-local (S4.1) so Make4K runs on a
+# PC without the VC++ Redistributable installed. make4k.exe needs msvcp140,
+# vcruntime140 and vcruntime140_1; make4k_faces.exe and onnxruntime.dll also
+# need msvcp140_1. Windows looks for a process's DLLs next to its exe, so the
+# face helper gets its own copies in engine/faces. (The Real-ESRGAN engine only
+# needs vcomp140.dll, which tools/fetch_engine.ps1 already puts in engine/.)
+# InstallRequiredSystemLibraries finds the DLLs in Visual Studio's redist folder.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+include(InstallRequiredSystemLibraries)
+set(MAKE4K_APP_CRT "")
+set(MAKE4K_FACES_CRT "")
+foreach(lib IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+  get_filename_component(lib_name "${lib}" NAME)
+  string(TOLOWER "${lib_name}" lib_name)
+  if(lib_name MATCHES "^(msvcp140|vcruntime140|vcruntime140_1)\\.dll$")
+    list(APPEND MAKE4K_APP_CRT "${lib}")
+  endif()
+  if(lib_name MATCHES "^(msvcp140|msvcp140_1|vcruntime140|vcruntime140_1)\\.dll$")
+    list(APPEND MAKE4K_FACES_CRT "${lib}")
+  endif()
+endforeach()
+list(LENGTH MAKE4K_APP_CRT app_crt_count)
+list(LENGTH MAKE4K_FACES_CRT faces_crt_count)
+if(NOT app_crt_count EQUAL 3 OR NOT faces_crt_count EQUAL 4)
+  message(FATAL_ERROR
+    "Visual C++ runtime DLLs not found (got: ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}).\n"
+    "Install the Visual Studio C++ workload, which includes the redistributable files.")
+endif()
+install(FILES ${MAKE4K_APP_CRT} DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)
+install(FILES ${MAKE4K_FACES_CRT} DESTINATION "${CMAKE_INSTALL_PREFIX}/engine/faces"
+  COMPONENT Runtime)
+
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../THIRD_PARTY_NOTICES.txt"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
