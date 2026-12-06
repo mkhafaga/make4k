@@ -79,6 +79,15 @@ void main() {
     }
   }, skip: skip, timeout: const Timeout(Duration(minutes: 3)));
 
+  // Bug #69: landmarks that coincide or aren't numbers skip the face instead
+  // of reading outside the image.
+  test('the geometry guards pass their self-test', () {
+    final exe = p.join(engine.engineDir, 'faces', 'make4k_faces.exe');
+    final result = Process.runSync(exe, ['--self-test']);
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('self-test ok'));
+  }, skip: skip);
+
   test('a broken input is reported, not ignored', () async {
     final bad = File(p.join(tmp.path, 'bad.png'))..writeAsStringSync('not an image');
     await expectLater(
