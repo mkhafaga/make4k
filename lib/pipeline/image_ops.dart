@@ -506,15 +506,31 @@ ImageDims saveFinal4K(
     out = canvas;
   }
   final bytes = jpeg ? img.encodeJpg(out, quality: jpegQuality.clamp(1, 100)) : img.encodePng(out, level: 6);
-  final part = File('$dst.part');
+  // A new file with a random name, created only if nothing (not even a link)
+  // has that name: the write never lands in, and the cleanup never deletes,
+  // a file someone else put there (bug #90).
+  // A fixed-length name in the result's folder (".make4k.<16 hex>.part"), so
+  // a long result name still fits Windows' 255-character limit.
+  final part = File(unpredictablePath('${File(dst).parent.path}${Platform.pathSeparator}.make4k', '.part'));
+  var created = false;
   try {
-    part.writeAsBytesSync(bytes, flush: true);
+    part.createSync(exclusive: true);
+    created = true;
+    final raf = part.openSync(mode: FileMode.writeOnlyAppend);
+    try {
+      raf.writeFromSync(bytes);
+      raf.flushSync();
+    } finally {
+      raf.closeSync();
+    }
     part.renameSync(dst);
   } on FileSystemException catch (e) {
-    try {
-      if (part.existsSync()) part.deleteSync();
-    } on FileSystemException {
-      // Nothing more to do.
+    if (created) {
+      try {
+        part.deleteSync();
+      } on FileSystemException {
+        // Nothing more to do.
+      }
     }
     throw SaveException(dst, describeSaveError(e, inOutputFolder: inOutputFolder), e.toString());
   }
@@ -568,21 +584,35 @@ UprightPixels decodeUprightRgba(String src, {int? maxWidth, int? maxHeight}) {
   return (width: image.width, height: image.height, sourceWidth: sourceWidth, sourceHeight: sourceHeight, rgba: rgba);
 }
 
+final _random = math.Random.secure();
+
+/// [path] with a random 64-bit hex tag and [suffix] appended, e.g.
+/// `photo_4K.jpg.3f9a0c12d4e5b6a7.part`: a name nobody can guess in advance.
+String unpredictablePath(String path, String suffix) {
+  final tag = List.generate(8, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  return '$path.$tag$suffix';
+}
+
 /// Picks the 4K result's name in [folder] (next to [inputPath] when null) and
 /// reserves it with an empty file, so a file another app creates there while
 /// the image is being encoded is never replaced: [saveFinal4K]'s final rename then only replaces
 /// this placeholder (on Windows a rename overwrites). [reserved] is false when
-/// the folder can't be written; saving then fails with the reason.
-({String path, bool reserved}) reserveOutputPath(String inputPath, {required bool jpeg, String? folder}) {
+/// the folder can't be written, with the [error] that says why; the image is
+/// then not saved at all (bug #90).
+({String path, bool reserved, FileSystemException? error}) reserveOutputPath(
+  String inputPath, {
+  required bool jpeg,
+  String? folder,
+}) {
   // Anything at the name (also a folder) counts as taken.
   bool taken(String f) => FileSystemEntity.typeSync(f, followLinks: false) != FileSystemEntityType.notFound;
   while (true) {
     final dest = uniqueOutputPath(inputPath, jpeg: jpeg, folder: folder, exists: taken);
     try {
       File(dest).createSync(exclusive: true);
-      return (path: dest, reserved: true);
-    } on FileSystemException {
-      if (!taken(dest)) return (path: dest, reserved: false);
+      return (path: dest, reserved: true, error: null);
+    } on FileSystemException catch (e) {
+      if (!taken(dest)) return (path: dest, reserved: false, error: e);
       // Someone else took the name just now: try the next one.
     }
   }

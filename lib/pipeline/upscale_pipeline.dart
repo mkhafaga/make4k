@@ -67,9 +67,11 @@ class OutputFolderException implements Exception {
 /// permissions forbid writing may not even report that it exists, so the
 /// test is to create (and remove) a small file there and look at the error.
 void checkOutputFolder(String folder) {
-  final probe = File(p.join(folder, '.make4k_write_test_$pid'));
+  // A random name, created only if nothing has it, so the test never writes
+  // to or deletes a file someone else put there (bug #90).
+  final probe = File(unpredictablePath(p.join(folder, '.make4k_write_test'), ''));
   try {
-    probe.writeAsBytesSync(const [], flush: true);
+    probe.createSync(exclusive: true);
     probe.deleteSync();
   } on FileSystemException catch (e) {
     final reason = switch (e.osError?.errorCode) {
@@ -266,7 +268,12 @@ class UpscalePipeline implements Upscaler {
       // Never overwrites: the name is reserved until the image is saved. A
       // chosen output folder that went away during the upscale fails here
       // with the reason (never saved somewhere else instead).
-      final (path: dest, :reserved) = reserveOutputPath(input, jpeg: jpeg, folder: folder);
+      final (path: dest, :reserved, :error) = reserveOutputPath(input, jpeg: jpeg, folder: folder);
+      if (!reserved) {
+        // Nothing is written unless the result's own name is ours (bug #90).
+        final e = error ?? FileSystemException("Can't create the file", dest);
+        throw SaveException(dest, describeSaveError(e, inOutputFolder: folder != null), e.toString());
+      }
       final ImageDims result;
       try {
         result = await _saveInIsolate(
@@ -281,7 +288,7 @@ class UpscalePipeline implements Upscaler {
           portraitFrame,
         );
       } on Object {
-        if (reserved) _deleteEmpty(dest);
+        _deleteEmpty(dest);
         rethrow;
       }
       progress(UpscaleStage.done, 1);

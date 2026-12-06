@@ -370,7 +370,9 @@ Future<void> main() async {
     final summary = await q.start(pipeline, model: UpscaleModel.photo, gpuId: 0);
     expect((summary.done, summary.failed), (1, 1));
     expect(q.items.first.error, contains('read-only or protected'));
-    for (final leftover in ['big_4K.jpg', 'big_4K.jpg.part']) {
+    Process.runSync('icacls', [locked.path, '/remove:d', user]); // to list it
+    expect(locked.listSync().map((f) => p.basename(f.path)), ['big.jpg'], reason: 'no partial file left');
+    for (final leftover in ['big_4K.jpg']) {
       expect(File(p.join(locked.path, leftover)).existsSync(), isFalse, reason: 'no partial file left');
     }
   }, timeout: t);
