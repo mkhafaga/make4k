@@ -28,6 +28,16 @@ void main() {
     }, skip: built ? false : 'build the app first');
   });
 
+  // The build never empties the Release folder and the script packages all of
+  // it, so it must start from an empty folder (#44).
+  test('package.ps1 empties the Release folder before building', () {
+    final script = File(p.join('tools', 'package.ps1')).readAsStringSync();
+    final clean = script.indexOf(r'Remove-Item -Recurse -Force $release');
+    final build = script.lastIndexOf('flutter build windows --release');
+    expect(clean, isNot(-1));
+    expect(clean, lessThan(build));
+  });
+
   group('installer script', () {
     final iss = File(p.join('installer', 'make4k.iss')).readAsStringSync();
 
@@ -46,6 +56,31 @@ void main() {
       expect(iss, contains('CloseApplications=yes'));
       expect(iss, contains(r'Type: filesandordirs; Name: "{app}\engine"'));
       expect(iss, contains(r'Type: filesandordirs; Name: "{app}\data"'));
+    });
+
+    // A fresh install may go into a folder that already has other files in it;
+    // only an upgrade of Make4K in that same folder may clear old files (#42).
+    test('only clears old files when upgrading Make4K in the same folder', () {
+      final section = RegExp(r'^\[InstallDelete\]\s*$([\s\S]*?)^\[', multiLine: true).firstMatch(iss)!.group(1)!;
+      final entries = section.split('\n').map((l) => l.trim()).where((l) => l.startsWith('Type:')).toList();
+      expect(entries, isNotEmpty);
+      for (final entry in entries) {
+        expect(entry, endsWith('Check: IsUpgradeInPlace'), reason: entry);
+      }
+      expect(iss, contains('function IsUpgradeInPlace(): Boolean;'));
+      // The check reads the uninstall key Setup writes for this AppId.
+      final appId = RegExp(r'^AppId=\{(\{[0-9A-F-]+\})$', multiLine: true).firstMatch(iss)!.group(1)!;
+      expect(iss, contains('CurrentVersion\\Uninstall\\${appId}_is1'));
+    });
+
+    // The uninstaller can't remove a running Make4K's files; the runner holds a
+    // mutex the uninstaller checks for (#43). The two names must match.
+    test('the uninstaller checks for the mutex a running Make4K holds', () {
+      final mutex = RegExp(r"AppRunningMutex = '([^']+)';").firstMatch(iss)!.group(1)!;
+      expect(iss, contains('function InitializeUninstall(): Boolean;'));
+      expect(iss, contains('CheckForMutexes(AppRunningMutex)'));
+      final runner = File(p.join('windows', 'runner', 'main.cpp')).readAsStringSync();
+      expect(runner, contains('CreateMutexW(nullptr, FALSE, L"$mutex")'));
     });
 
     test('names the output after the pubspec version', () {

@@ -14,7 +14,7 @@
   powershell -ExecutionPolicy Bypass -File tools/package.ps1 -SkipBuild
 #>
 param(
-  # Package the existing build/windows/x64/runner/Release instead of building.
+  # Package the existing build/windows/x64/runner/Release as it is instead of building.
   [switch]$SkipBuild,
   # Where to write the installer and zip.
   [string]$OutputDir,
@@ -37,6 +37,9 @@ Write-Host "Make4K $version (build $build)"
 
 # --- Build ---
 if (-not $SkipBuild) {
+  # The build copies over the Release folder but never empties it, and every file in it gets packaged: start clean
+  # so files left from earlier builds (old models, renamed DLLs) don't ship.
+  if (Test-Path $release) { Remove-Item -Recurse -Force $release }
   Push-Location $root
   try {
     flutter build windows --release

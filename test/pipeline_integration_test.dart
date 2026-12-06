@@ -175,4 +175,37 @@ Future<void> main() async {
     await expectLater(future, throwsA(isA<UpscaleCancelled>()));
     expect(tmp.listSync().map((e) => p.basename(e.path)), isNot(contains(startsWith('stop_4K'))));
   }, skip: skip, timeout: t);
+
+  test('tiny 1x1 and 2x3 images keep their colour (bug #30)', () async {
+    for (final (w, h) in [(1, 1), (2, 3)]) {
+      final src = p.join(tmp.path, 'tiny_${w}x$h.png');
+      File(src).writeAsBytesSync(img.encodePng(img.Image(width: w, height: h)..clear(img.ColorRgb8(200, 50, 50))));
+      final r = await run(src);
+      final size = sizeOf(r.outputPath);
+      expect(size, w == 1 ? (w: 3840, h: 3840) : (w: 2560, h: 3840));
+      final px = img.decodeImage(File(r.outputPath).readAsBytesSync())!.getPixel(size.w ~/ 2, size.h ~/ 2);
+      final (red, green, blue) = (px.r.toInt(), px.g.toInt(), px.b.toInt());
+      expect((red - 200).abs() + (green - 50).abs() + (blue - 50).abs(), lessThan(30), reason: '${w}x$h: $px');
+    }
+  }, skip: skip, timeout: t);
+
+  test('strips too thin for the engine get a plain resize (bug #40)', () async {
+    final src = p.join(tmp.path, 'strip.png');
+    File(src).writeAsBytesSync(img.encodePng(img.Image(width: 3000, height: 1)..clear(img.ColorRgb8(200, 50, 50))));
+    final r = await run(src);
+    expect(r.aiPasses, 0);
+    expect(sizeOf(r.outputPath), (w: 3840, h: 1));
+    expect(img.decodeImage(File(r.outputPath).readAsBytesSync())!.getPixel(1920, 0), img.ColorRgb8(200, 50, 50));
+  }, skip: skip, timeout: t);
+
+  // Needs no GPU: the image is above 4K, so it would skip the AI.
+  test('a file deleted before its turn is reported as missing, not as a save error (bug #31)', () async {
+    final src = makeImage('vanish.jpg', 4000, 3000);
+    final q = QueueController();
+    await q.addPaths([src]);
+    File(src).deleteSync();
+    await q.start(pipeline, model: UpscaleModel.photo, gpuId: 0);
+    expect(q.items.single.state, QueueItemState.failed);
+    expect(q.items.single.error, startsWith("Can't open the file"));
+  }, timeout: t);
 }
