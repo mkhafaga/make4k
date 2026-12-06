@@ -53,6 +53,18 @@ void main() {
       expect(s.image, (left: 0, top: 600, width: 3840, height: 960));
     });
 
+    test('images 16:9 but for rounding fill the frame: no 1-2 px strip of background', () {
+      // 1366 x 768 scaled to 3840 wide is 2158.9 tall: it used to leave a
+      // 1 px dark line along the bottom.
+      for (final (w, h) in [(1366, 768), (1921, 1080), (1080, 1921), (3839, 2160), (7676, 4320), (768, 1366)]) {
+        final s = plan(w, h, fit);
+        expect(s.image, (left: 0, top: 0, width: s.width, height: s.height), reason: '${w}x$h');
+        expect(s.hasBackground, isFalse, reason: '${w}x$h');
+      }
+      // Real bars stay: 3 px is a choice, not rounding.
+      expect(plan(3837, 2160, fit).image, (left: 1, top: 0, width: 3837, height: 2160));
+    });
+
     test('portrait images use 2160x3840 when swapping is on', () {
       expect(usesPortraitFrame(1080, 1920, fit), isTrue);
       final s = plan(1080, 1920, fit);
@@ -189,7 +201,8 @@ void main() {
           // Not stretched: the kept part and its place agree in shape, up to
           // rounding to whole pixels.
           final stretch = (c.width / c.height) / (i.width / i.height);
-          final slack = 1 + 1 / math.min(c.width, c.height) + 1 / math.min(i.width, i.height);
+          // (Fit may stretch by up to fitSnap px to close a rounding strip.)
+          final slack = 1 + 1 / math.min(c.width, c.height) + (1 + fitSnap) / math.min(i.width, i.height);
           expect(stretch <= slack && 1 / stretch <= slack, isTrue, reason: '$why stretch $stretch');
         }
       }

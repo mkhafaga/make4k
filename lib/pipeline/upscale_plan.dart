@@ -93,6 +93,10 @@ String describePlan(int passes) => switch (passes) {
 /// Short side of a 16:9 4K frame (3840 x 2160).
 const int frame4KShort = 2160;
 
+/// Fit: bars this thin or thinner (in total, both sides) are closed by
+/// letting the image fill the frame.
+const int fitSnap = 2;
+
 /// How images that aren't 16:9 become 4K (a setting, S2.2).
 enum OutputShape {
   /// The longest side becomes 3840 and the shape is kept (the default).
@@ -206,8 +210,16 @@ ShapePlan planShape(int width, int height, OutputShape shape, {bool portraitFram
   }
   // Fit: as large as fits, centred.
   final scale = math.min(fw / width, fh / height);
-  final iw = (width * scale).round().clamp(1, fw);
-  final ih = (height * scale).round().clamp(1, fh);
+  // Images that are 16:9 but for rounding (1366 x 768, 1921 x 1080, or a
+  // size the AI passes rounded) would leave a 1-2 px strip of dark blurred
+  // background along one edge: they fill the frame instead (a stretch of at
+  // most 0.1%, which nobody sees).
+  int side(int size, int frame) {
+    final s = (size * scale).round().clamp(1, frame);
+    return frame - s <= fitSnap ? frame : s;
+  }
+
+  final iw = side(width, fw), ih = side(height, fh);
   return ShapePlan(
     sourceWidth: width,
     sourceHeight: height,
