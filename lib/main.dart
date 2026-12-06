@@ -89,6 +89,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Sharpen the final 4K image (S2.5). Remembered across launches in S3.4.
   bool _detailBoost = true;
 
+  /// AI model for the next run (S2.3/S2.6). Remembered across launches in S3.4.
+  UpscaleModel _model = UpscaleModel.photo;
+
   QueueController get _queue => widget.queue;
 
   @override
@@ -140,7 +143,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (gpu == null) return;
     final r = await _queue.start(
       widget.upscaler,
-      model: UpscaleModel.photo,
+      model: _model,
       gpuId: gpu.id,
       detailBoost: _detailBoost,
     );
@@ -250,6 +253,32 @@ class _HomeScreenState extends State<HomeScreen> {
         // and squeeze the list out of view.
         child: Row(
           children: [
+            SegmentedButton<UpscaleModel>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: UpscaleModel.photo,
+                  label: Text('Photo'),
+                  icon: Icon(Icons.photo_camera_outlined),
+                  tooltip: 'Best for phone and chat photos: cleans up noise and compression',
+                ),
+                ButtonSegment(
+                  value: UpscaleModel.natural,
+                  label: Text('Natural'),
+                  icon: Icon(Icons.landscape_outlined),
+                  tooltip: 'Best for good-quality photos: truer shapes and colours',
+                ),
+                ButtonSegment(
+                  value: UpscaleModel.art,
+                  label: Text('Art'),
+                  icon: Icon(Icons.brush_outlined),
+                  tooltip: 'Best for drawings, anime and illustrations',
+                ),
+              ],
+              selected: {_model},
+              onSelectionChanged: running ? null : (s) => setState(() => _model = s.single),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,

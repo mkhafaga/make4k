@@ -37,7 +37,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: Auto-swap to 2160×3840 for portrait images
 
 **S2.3 Photo vs art model (v1.0).** As a user, I pick the model that suits my image.
-- [ ] T: Photo (`realesrgan-x4plus`) and Art/anime (`realesrgan-x4plus-anime`) options
+- [x] T: Photo (`realesrgan-x4plus`) and Art/anime (`realesrgan-x4plus-anime`) options (done with S2.6's picker)
 
 **S2.4 Robustness (v1.0).** As a user, odd images don't crash the app.
 - [ ] T: Keep transparency for PNGs
@@ -51,10 +51,12 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [x] T: Tests: the boost raises measured fine detail and doesn't create halos on flat areas
 
 **S2.6 More AI models (v1.0).** As a user, I can try a model that keeps more natural texture.
-- [ ] T: Add `realesr-general-x4v3` (BSD-3), with its denoise strength as a setting
-- [ ] T: Licence check: only models whose licence allows a commercial app (no CC BY-NC models)
-- [ ] T: Fetch, verify (SHA256) and bundle the new model files, and list them in THIRD_PARTY_NOTICES
-- [ ] T: Model picker builds on S2.3, with a short note on what each model is good at
+- [x] T: Add `realesr-general-x4v3` (BSD-3) as "Natural", converted from the official .pth by `tools/convert_srvgg.py` (no PyTorch)
+- [x] T: ~~Denoise strength setting~~ dropped: the weak-denoise variant was worse on every ground-truth test image
+- [x] T: Licence check: only models whose licence allows a commercial app (no CC BY-NC models)
+- [x] T: Fetch, verify (SHA256) and bundle the new model files, and list them in THIRD_PARTY_NOTICES
+- [x] T: Model picker (Photo · Natural · Art) with a tooltip on what each model is good at
+- [x] T: Transparency handled by the app, not the engine (the engine's alpha path corrupts this model's output)
 
 **S2.7 Face restoration (v1.0, spike first).** As a user, faces in small photos come out sharp and natural.
 - [ ] T: Spike: find a face-restoration model with a commercial-friendly licence that runs on Vulkan/ncnn (or another GPU runtime we can bundle)

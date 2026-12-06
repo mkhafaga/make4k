@@ -27,7 +27,9 @@ The Real-ESRGAN engine (`engine/`, about 41 MB) is not committed. Download it on
 powershell -ExecutionPolicy Bypass -File tools/fetch_engine.ps1
 ```
 
-The script checks the download against a pinned SHA256, and the build copies `engine/` next to `make4k.exe`.
+The script checks the downloads against pinned SHA256 hashes, and the build copies `engine/` next to `make4k.exe`.
+It needs Python 3 (standard library only) to convert the Natural model (`realesr-general-x4v3`) from its official
+PyTorch file to the engine's format with `tools/convert_srvgg.py`.
 The engine needs a Vulkan-capable GPU (integrated graphics work too); the app picks a dedicated GPU when there is one.
 `tools/make4k_prototype.ps1` is a PowerShell prototype of the upscaling pipeline, kept as a reference.
 

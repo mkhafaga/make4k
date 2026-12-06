@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
 import 'package:path/path.dart' as p;
 
@@ -28,8 +29,13 @@ Future<void> main() async {
     test('upscales 4x with the ${model.name} model and reports progress', () async {
       final out = p.join(tmp.path, 'out_${model.name}.png');
       final progress = <double>[];
+      // The pipeline only ever gives the engine RGB (see decodeUpright).
+      final rgbInput = p.join(tmp.path, 'small_rgb.png');
+      File(rgbInput).writeAsBytesSync(img.encodePng(
+        img.decodePng(File('test/fixtures/small.png').readAsBytesSync())!.convert(numChannels: 3),
+      ));
       await engine.upscale(
-        input: 'test/fixtures/small.png',
+        input: rgbInput,
         output: out,
         model: model,
         gpuId: status.selected!.id,
@@ -41,6 +47,17 @@ Future<void> main() async {
       final b = File(out).readAsBytesSync();
       int u32(int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
       expect([u32(16), u32(20)], [256, 192]);
+
+      // Broken weights still give a 4x file, but not a picture of the input:
+      // shrunk back down, the result must look like the original.
+      final src = img.decodePng(File('test/fixtures/small.png').readAsBytesSync())!;
+      final back = img.copyResize(img.decodePng(b)!, width: 64, height: 48, interpolation: img.Interpolation.average);
+      var diff = 0.0;
+      for (final px in src) {
+        final q = back.getPixel(px.x, px.y);
+        diff += (px.r - q.r).abs() + (px.g - q.g).abs() + (px.b - q.b).abs();
+      }
+      expect(diff / (64 * 48 * 3), lessThan(12), reason: 'mean difference in levels');
     }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
   }
 

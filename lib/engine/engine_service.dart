@@ -6,7 +6,13 @@ import 'package:path/path.dart' as p;
 
 /// AI models shipped with the app.
 enum UpscaleModel {
+  /// Best for compressed phone and chat photos: cleans up noise and blocks.
   photo('realesrgan-x4plus'),
+
+  /// Best for good-quality photos: truer shapes and colours, less "painted".
+  natural('realesr-general-x4v3'),
+
+  /// Drawings, anime and illustrations.
   art('realesrgan-x4plus-anime');
 
   const UpscaleModel(this.engineName);

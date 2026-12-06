@@ -35,6 +35,39 @@ void main() {
     expect(decodeUpright(path('alpha.png'), path('out.png')).hasAlpha, isTrue);
   });
 
+  test('transparency is split off for the engine and put back at 4K', () {
+    final png = img.Image(width: 40, height: 30, numChannels: 4);
+    for (final px in png) {
+      px
+        ..r = 10
+        ..g = 20
+        ..b = 30
+        ..a = px.x < 20 ? 255 : 0;
+    }
+    File(path('clear.png')).writeAsBytesSync(img.encodePng(png));
+
+    final dims = decodeUpright(path('clear.png'), path('rgb.png'), alphaPng: path('a.png'));
+    expect(dims.hasAlpha, isTrue);
+    final rgb = img.decodePng(File(path('rgb.png')).readAsBytesSync())!;
+    expect(rgb.numChannels, 3, reason: 'the engine gets colours only');
+    expect(rgb.getPixel(30, 10).b, 30, reason: 'colours under transparent pixels are kept');
+    expect(img.decodePng(File(path('a.png')).readAsBytesSync())!.numChannels, 1);
+
+    saveFinal4K(path('rgb.png'), path('final.png'), jpeg: false, alphaPng: path('a.png'));
+    final out = img.decodePng(File(path('final.png')).readAsBytesSync())!;
+    expect((out.width, out.height, out.numChannels), (3840, 2880, 4));
+    expect(out.getPixel(500, 1000).a, 255);
+    expect(out.getPixel(3500, 1000).a, 0);
+    expect(out.getPixel(500, 1000).g, 20);
+  });
+
+  test('images without transparency get no alpha file', () {
+    File(path('solid.png')).writeAsBytesSync(img.encodePng(img.Image(width: 8, height: 8)));
+    final dims = decodeUpright(path('solid.png'), path('rgb.png'), alphaPng: path('a.png'));
+    expect(dims.hasAlpha, isFalse);
+    expect(File(path('a.png')).existsSync(), isFalse);
+  });
+
   test('resizeLongSide scales the longest side', () {
     File(path('big.png')).writeAsBytesSync(img.encodePng(img.Image(width: 3000, height: 1500)));
     final dims = resizeLongSide(path('big.png'), path('small.png'), 1920);

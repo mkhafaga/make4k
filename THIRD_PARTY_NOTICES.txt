@@ -1,6 +1,7 @@
 Make4K bundles the following third-party software. Their licenses follow.
 
-- Real-ESRGAN models and method (realesrgan-x4plus, realesrgan-x4plus-anime): BSD-3-Clause, https://github.com/xinntao/Real-ESRGAN
+- Real-ESRGAN models and method (realesrgan-x4plus, realesrgan-x4plus-anime, realesr-general-x4v3): BSD-3-Clause, https://github.com/xinntao/Real-ESRGAN
+  (realesr-general-x4v3 is converted to ncnn format by Make4K's tools/convert_srvgg.py from the official realesr-general-x4v3.pth release file; the weights are unchanged)
 - realesrgan-ncnn-vulkan executable: MIT, https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan
 - ncnn inference framework: BSD-3-Clause, https://github.com/Tencent/ncnn
 - vcomp140.dll: Microsoft Visual C++ OpenMP runtime, redistributed under the Visual Studio redistributable terms

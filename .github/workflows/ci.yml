@@ -20,7 +20,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: engine
-          key: engine-${{ hashFiles('tools/fetch_engine.ps1') }}
+          key: engine-${{ hashFiles('tools/fetch_engine.ps1', 'tools/convert_srvgg.py') }}
 
       - name: Fetch Real-ESRGAN engine
         shell: pwsh

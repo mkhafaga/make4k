@@ -130,6 +130,28 @@ Future<void> main() async {
     expect(q.items.map((i) => i.state), everyElement(QueueItemState.ready));
   }, timeout: t);
 
+  for (final model in UpscaleModel.values) {
+    test('transparent PNG keeps its alpha and colours with the ${model.name} model', () async {
+      final src = p.join(tmp.path, 'clear_${model.name}.png');
+      final image = img.Image(width: 64, height: 48, numChannels: 4);
+      for (final px in image) {
+        px
+          ..r = 200
+          ..g = 120
+          ..b = 40
+          ..a = px.x < 32 ? 255 : 0;
+      }
+      File(src).writeAsBytesSync(img.encodePng(image));
+      final r = await pipeline.run(src, model: model, gpuId: status.selected!.id);
+      final out = img.decodePng(File(r.outputPath).readAsBytesSync())!;
+      expect((out.width, out.height, out.numChannels), (3840, 2880, 4));
+      final opaque = out.getPixel(800, 1440), clear = out.getPixel(3000, 1440);
+      expect(opaque.a, 255);
+      expect(clear.a, 0);
+      expect((opaque.r - 200).abs() + (opaque.g - 120).abs() + (opaque.b - 40).abs(), lessThan(30));
+    }, skip: skip, timeout: t);
+  }
+
   test('cancel leaves no output', () async {
     final src = makeImage('stop.jpg', 1280, 720);
     final token = CancelToken();

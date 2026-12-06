@@ -12,6 +12,13 @@ $Keep   = @(
     'models/realesrgan-x4plus-anime.bin', 'models/realesrgan-x4plus-anime.param'
 )
 
+# "Natural" model: the official realesr-general-x4v3 weights (BSD-3), converted
+# to ncnn by tools/convert_srvgg.py (needs Python 3, standard library only).
+$NaturalUrl    = 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth'
+$NaturalSha256 = '8DC7EDB9AC80CCDC30C3A5DCA6616509367F05FBC184AD95B731F05BECE96292'
+$NaturalName   = 'realesr-general-x4v3'
+$Keep += "models/$NaturalName.bin", "models/$NaturalName.param"
+
 $root   = Split-Path -Parent $PSScriptRoot
 $engine = Join-Path $root 'engine'
 
@@ -33,6 +40,16 @@ try {
 
     $unz = Join-Path $tmp 'x'
     Expand-Archive -Path $zip -DestinationPath $unz
+
+    $pth = Join-Path $tmp "$NaturalName.pth"
+    Write-Host "Downloading $NaturalUrl"
+    Invoke-WebRequest -Uri $NaturalUrl -OutFile $pth -UseBasicParsing
+    $hash = (Get-FileHash $pth -Algorithm SHA256).Hash
+    if ($hash -ne $NaturalSha256) { throw "SHA256 mismatch for $NaturalName.pth: expected $NaturalSha256, got $hash" }
+    $python = Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $python) { throw 'Python 3 is needed to convert the Natural model (python.org or the Microsoft Store).' }
+    & $python.Source -I (Join-Path $PSScriptRoot 'convert_srvgg.py') $pth (Join-Path $unz 'models') $NaturalName
+    if ($LASTEXITCODE -ne 0) { throw "Converting $NaturalName failed" }
 
     if (Test-Path $engine) { Remove-Item $engine -Recurse -Force }
     foreach ($f in $Keep) {

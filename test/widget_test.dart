@@ -46,6 +46,7 @@ class _FakeHost implements NativeHost {
 /// Finishes every image at once.
 class _InstantUpscaler implements Upscaler {
   final boosts = <bool>[];
+  final models = <UpscaleModel>[];
 
   @override
   Future<UpscaleResult> run(
@@ -57,6 +58,7 @@ class _InstantUpscaler implements Upscaler {
     bool detailBoost = true,
   }) async {
     boosts.add(detailBoost);
+    models.add(model);
     onProgress?.call(UpscaleStage.upscaling, 0.5);
     return UpscaleResult(
       outputPath: p.join(p.dirname(inputPath), '${p.basenameWithoutExtension(inputPath)}_4K.png'),
@@ -219,6 +221,32 @@ void main() {
     await settle(tester);
 
     expect(upscaler.boosts, [true, false]);
+  });
+
+  testWidgets('the chosen model is used for the run', (tester) async {
+    host.nextPick = [makePng('a.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+    await tester.tap(find.text('Natural'));
+    await tester.pump();
+    host.nextPick = [makePng('b.png', 64, 48)];
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+    await tester.tap(find.text('Art'));
+    await tester.pump();
+    host.nextPick = [makePng('c.png', 64, 48)];
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    expect(upscaler.models, [UpscaleModel.photo, UpscaleModel.natural, UpscaleModel.art]);
   });
 
   group('engine status', () {
