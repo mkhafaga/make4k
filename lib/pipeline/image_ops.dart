@@ -365,6 +365,26 @@ ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBo
   return _dims(out);
 }
 
+/// Picks the 4K result's name next to [inputPath] and reserves it with an
+/// empty file, so a file another app creates there while the image is being
+/// encoded is never replaced: [saveFinal4K]'s final rename then only replaces
+/// this placeholder (on Windows a rename overwrites). [reserved] is false when
+/// the folder can't be written; saving then fails with the reason.
+({String path, bool reserved}) reserveOutputPath(String inputPath, {required bool jpeg}) {
+  // Anything at the name (also a folder) counts as taken.
+  bool taken(String f) => FileSystemEntity.typeSync(f, followLinks: false) != FileSystemEntityType.notFound;
+  while (true) {
+    final dest = uniqueOutputPath(inputPath, jpeg: jpeg, exists: taken);
+    try {
+      File(dest).createSync(exclusive: true);
+      return (path: dest, reserved: true);
+    } on FileSystemException {
+      if (!taken(dest)) return (path: dest, reserved: false);
+      // Someone else took the name just now: try the next one.
+    }
+  }
+}
+
 /// Short reason the 4K image couldn't be written, from the Windows error.
 String describeSaveError(FileSystemException e) {
   const prefix = "Can't save the 4K image next to the original";

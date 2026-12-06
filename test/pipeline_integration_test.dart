@@ -1,5 +1,6 @@
 // End-to-end runs of the 4K pipeline on the real engine. Skipped without the
 // engine or a Vulkan GPU (for example on CI runners).
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -315,6 +316,39 @@ Future<void> main() async {
     Directory(p.join(tmp.path, 'taken_4K.jpg')).createSync();
     final r = await pipeline.run(src, model: UpscaleModel.photo, gpuId: 0);
     expect(p.basename(r.outputPath), 'taken_4K (2).jpg');
+  }, timeout: t);
+
+  // Needs no GPU: the image is above 4K. Another app creates the result's
+  // name (only if it is free) while the 4K image is being encoded.
+  test('a file created under the result name during saving is never overwritten', () async {
+    final src = makeImage('race.jpg', 4000, 3000);
+    final taken = p.join(tmp.path, 'race_4K.jpg');
+    var created = false;
+    final r = await pipeline.run(
+      src,
+      model: UpscaleModel.photo,
+      gpuId: 0,
+      onProgress: (stage, _) {
+        if (stage != UpscaleStage.saving) return;
+        // Runs once the name is chosen and the save has started.
+        Timer.run(() {
+          try {
+            File(taken).createSync(exclusive: true);
+            File(taken).writeAsStringSync('not yours');
+            created = true;
+          } on FileSystemException {
+            // Make4K got there first.
+          }
+        });
+      },
+    );
+    if (created) {
+      expect(File(taken).readAsStringSync(), 'not yours');
+      expect(r.outputPath, isNot(taken));
+    } else {
+      expect(r.outputPath, taken);
+    }
+    expect(sizeOf(r.outputPath), (w: 3840, h: 2880));
   }, timeout: t);
 
   // Needs no GPU: the image is above 4K, so it would skip the AI.

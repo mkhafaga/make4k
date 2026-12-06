@@ -322,6 +322,22 @@ void main() {
     });
   });
 
+  group('reserveOutputPath', () {
+    test('reserves the first free name with an empty file', () {
+      final input = write('photo.jpg', []);
+      write('photo_4K.jpg', [1]);
+      final r = reserveOutputPath(input, jpeg: true);
+      expect((p.basename(r.path), r.reserved), ('photo_4K (2).jpg', true));
+      expect(File(r.path).lengthSync(), 0);
+      expect(p.basename(reserveOutputPath(input, jpeg: true).path), 'photo_4K (3).jpg', reason: 'now taken');
+    });
+
+    test('a folder that no longer exists is not reserved', () {
+      final r = reserveOutputPath(p.join(tmp.path, 'gone', 'a.png'), jpeg: false);
+      expect((p.basename(r.path), r.reserved), ('a_4K.png', false));
+    });
+  });
+
   group('FailureLog', () {
     test('appends one line per failure: time | file | reason | details', () {
       final log = FailureLog(p.join(tmp.path, 'logs', 'make4k.log'));

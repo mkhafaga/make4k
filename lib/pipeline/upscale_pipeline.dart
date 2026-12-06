@@ -184,13 +184,15 @@ class UpscalePipeline implements Upscaler {
       checkCancelled();
       progress(UpscaleStage.saving, _prepareShare + aiShare + faceShare);
       final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha);
-      // Anything at the name (also a folder) counts as taken: never overwrite.
-      final dest = uniqueOutputPath(
-        input,
-        jpeg: jpeg,
-        exists: (f) => FileSystemEntity.typeSync(f, followLinks: false) != FileSystemEntityType.notFound,
-      );
-      final result = await _saveInIsolate(current, dest, jpeg, detailBoost, source.hasAlpha ? alphaPng : null);
+      // Never overwrites: the name is reserved until the image is saved.
+      final (path: dest, :reserved) = reserveOutputPath(input, jpeg: jpeg);
+      final ImageDims result;
+      try {
+        result = await _saveInIsolate(current, dest, jpeg, detailBoost, source.hasAlpha ? alphaPng : null);
+      } on Object {
+        if (reserved) _deleteEmpty(dest);
+        rethrow;
+      }
       progress(UpscaleStage.done, 1);
 
       return UpscaleResult(
@@ -211,5 +213,15 @@ class UpscalePipeline implements Upscaler {
         // Temp files are cleaned up by Windows eventually.
       }
     }
+  }
+}
+
+/// Removes the reserved, still empty result file after a failed save.
+void _deleteEmpty(String path) {
+  try {
+    final f = File(path);
+    if (f.lengthSync() == 0) f.deleteSync();
+  } on FileSystemException {
+    // Best effort.
   }
 }
