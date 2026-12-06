@@ -106,3 +106,18 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# Bundle the Real-ESRGAN engine (exe, DLL and models) next to the app as engine/.
+# It is not in git: run tools/fetch_engine.ps1 once to download it.
+set(MAKE4K_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../engine")
+if(NOT EXISTS "${MAKE4K_ENGINE_DIR}/realesrgan-ncnn-vulkan.exe")
+  message(FATAL_ERROR
+    "Real-ESRGAN engine not found in ${MAKE4K_ENGINE_DIR}.\n"
+    "Run: powershell -ExecutionPolicy Bypass -File tools/fetch_engine.ps1")
+endif()
+install(DIRECTORY "${MAKE4K_ENGINE_DIR}/"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/engine"
+  COMPONENT Runtime)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../THIRD_PARTY_NOTICES.txt"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)

@@ -9,7 +9,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: subosito/flutter-action@v2
         with:
@@ -17,12 +17,21 @@ jobs:
           flutter-version: 3.38.9
           cache: true
 
+      - uses: actions/cache@v6
+        with:
+          path: engine
+          key: engine-${{ hashFiles('tools/fetch_engine.ps1') }}
+
+      - name: Fetch Real-ESRGAN engine
+        shell: pwsh
+        run: ./tools/fetch_engine.ps1
+
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
       - run: flutter build windows --release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: make4k-windows
           path: build/windows/x64/runner/Release/

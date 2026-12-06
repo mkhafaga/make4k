@@ -20,7 +20,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: Ship `realesrgan-ncnn-vulkan.exe` + models with the Windows build
 - [ ] T: Add Real-ESRGAN / ncnn license notices (BSD-3)
 - [ ] T: Dart `EngineService`: run the exe, parse % progress from stderr, cancel
-- [ ] T: Detect GPU; fall back to CPU and show a "slow mode" notice
+- [ ] T: Detect GPUs and prefer a dedicated one; warn when only integrated graphics exist and explain when none is found (the engine has no CPU mode)
 
 ## E2. Upscaling pipeline
 
@@ -90,7 +90,8 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 ## GitHub dashboard (Projects)
 
 - **Issues:** each epic and story is an issue; stories are sub-issues of their epic; tasks are checklists in the story.
-- **Labels:** `epic`, `story`, `task`, plus area labels `engine`, `pipeline`, `ui`, `release`, `android`.
+- **Labels:** `epic`, `story`, `task`, `user-action` (only the owner can do it), plus area labels `engine`, `pipeline`, `ui`, `release`, `android`, `infra`.
 - **Milestones:** MVP, v1.0, Later.
-- **Project fields:** Status (Todo · In progress · Done), Priority (P0–P2), Size (S/M/L), Milestone.
-- **Views:** Board (by Status) · Epics (table grouped by parent epic) · Roadmap (by milestone) · Insights chart (open vs done).
+- **Project fields:** Status (Backlog · Ready · In progress · In review · Done), Priority (P0–P2), Size (XS–XL), Milestone, Parent issue, Sub-issues progress.
+- **Views** (same layout as the other NerdyApps boards): Board (columns by Status) · Current milestone (board, MVP) · Backlog (table) · Epics & stories (table with sub-issue progress) · My actions (`user-action` items).
+- **Board:** https://github.com/users/mkhafaga/projects/5
