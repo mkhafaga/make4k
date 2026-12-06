@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
 
@@ -17,30 +20,21 @@ void main(List<String> args) {
     Make4KApp(
       engine: engine,
       upscaler: UpscalePipeline(engine),
-      host: NativeBridge(),
+      // Files or folders passed on the command line (Explorer's right-click
+      // "Make 4K", "Open with") are added to the list like dropped ones.
+      host: NativeBridge(initialPaths: args),
       queue: QueueController(),
-      initialPaths: args,
     ),
   );
 }
 
 class Make4KApp extends StatelessWidget {
-  const Make4KApp({
-    super.key,
-    required this.engine,
-    required this.upscaler,
-    required this.host,
-    required this.queue,
-    this.initialPaths = const [],
-  });
+  const Make4KApp({super.key, required this.engine, required this.upscaler, required this.host, required this.queue});
 
   final EngineService engine;
   final Upscaler upscaler;
   final NativeHost host;
   final QueueController queue;
-
-  /// Files or folders passed on the command line (e.g. "Open with").
-  final List<String> initialPaths;
 
   @override
   Widget build(BuildContext context) {
@@ -50,26 +44,18 @@ class Make4KApp extends StatelessWidget {
       themeMode: ThemeMode.system,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, brightness: Brightness.dark, useMaterial3: true),
-      home: HomeScreen(engine: engine, upscaler: upscaler, host: host, queue: queue, initialPaths: initialPaths),
+      home: HomeScreen(engine: engine, upscaler: upscaler, host: host, queue: queue),
     );
   }
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({
-    super.key,
-    required this.engine,
-    required this.upscaler,
-    required this.host,
-    required this.queue,
-    this.initialPaths = const [],
-  });
+  const HomeScreen({super.key, required this.engine, required this.upscaler, required this.host, required this.queue});
 
   final EngineService engine;
   final Upscaler upscaler;
   final NativeHost host;
   final QueueController queue;
-  final List<String> initialPaths;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -105,7 +91,6 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.host.appVersion().then((v) {
       if (mounted) setState(() => _version = v);
     });
-    if (widget.initialPaths.isNotEmpty) _add(widget.initialPaths);
   }
 
   @override
@@ -124,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _add(List<String> paths) async {
+    _debugTestLog(paths);
     final r = await _queue.addPaths(paths);
     if (!mounted) return;
     final notes = [
@@ -327,4 +313,15 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+/// Debug builds only: with MAKE4K_TEST_LOG set to a file, each list of paths the
+/// home screen adds is appended to it as one line (paths joined by "|"). Lets a
+/// script check that files sent by a second Make4K process reach the running one,
+/// together (tools/check_single_instance.ps1). Compiled out of release builds.
+void _debugTestLog(List<String> paths) {
+  if (!kDebugMode) return;
+  final log = Platform.environment['MAKE4K_TEST_LOG'];
+  if (log == null || log.isEmpty) return;
+  File(log).writeAsStringSync('${paths.join('|')}\n', mode: FileMode.append, flush: true);
 }

@@ -49,6 +49,8 @@ LicenseFile={#SourcePath}..\LICENSE
 SetupIconFile={#SourcePath}..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\make4k.exe
 UninstallDisplayName=Make4K
+; Tell File Explorer the right-click menu changed (see [Registry]).
+ChangesAssociations=yes
 WizardStyle=modern
 
 ; Close a running Make4K (and its AI helpers) before replacing its files.
@@ -65,6 +67,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "contextmenu"; Description: "Add 'Make 4K' to the right-click menu for images"; GroupDescription: "File Explorer:"
 
 [InstallDelete]
 ; Upgrades: remove what the previous version installed, so files a newer
@@ -79,6 +82,34 @@ Type: files; Name: "{app}\*.json"
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourcePath}..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
+[Registry]
+; Explorer right-click "Make 4K" (task "contextmenu"), per user under
+; HKCU\Software\Classes, removed on uninstall. A classic menu verb: on
+; Windows 11 it is under "Show more options" (a top-level entry would need a
+; packaged IExplorerCommand). The command opens Make4K with the file; with
+; several files selected Explorer starts one process per file and they all
+; join the running Make4K (windows/runner/single_instance.cpp).
+; The image types match supportedImageExtensions in lib/queue/image_header.dart.
+#dim ImageTypes[9] {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+#define I
+#define Parent
+#sub ContextMenuEntry
+; Created if missing and removed on uninstall when nothing else is left in them
+; (uninstall goes through these lines in reverse order).
+Root: HKCU; Subkey: "{#Parent}"; Flags: uninsdeletekeyifempty; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Parent}\shell"; Flags: uninsdeletekeyifempty; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Parent}\shell\Make4K"; ValueType: string; ValueName: ""; ValueData: "Make 4K"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Parent}\shell\Make4K"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\make4k.exe,0"; Tasks: contextmenu
+; Without this Explorer hides the entry when more than 15 files are selected.
+Root: HKCU; Subkey: "{#Parent}\shell\Make4K"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: contextmenu
+Root: HKCU; Subkey: "{#Parent}\shell\Make4K\command"; ValueType: string; ValueName: ""; ValueData: """{app}\make4k.exe"" ""%1"""; Tasks: contextmenu
+; Upgrading with the task unticked takes the entry away again.
+Root: HKCU; Subkey: "{#Parent}\shell\Make4K"; ValueType: none; Flags: deletekey; Tasks: not contextmenu
+#endsub
+#for {I = 0; I < DimOf(ImageTypes); I++} \
+  Parent = "Software\Classes\SystemFileAssociations\" + ImageTypes[I], ContextMenuEntry
+; Folders: Make4K adds every image inside.
+#expr Parent = "Software\Classes\Directory", ContextMenuEntry
 [Icons]
 Name: "{autoprograms}\Make4K"; Filename: "{app}\make4k.exe"
 Name: "{autodesktop}\Make4K"; Filename: "{app}\make4k.exe"; Tasks: desktopicon

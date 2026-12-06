@@ -96,7 +96,11 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release
 
 **S4.3 Explorer right-click "Make 4K" (optional).** As a user, I can upscale without opening the app.
-- [ ] T: Installer registers a per-user context-menu entry that opens the app with the files
+- [x] T: Installer registers a per-user context-menu entry that opens the app with the files (optional task, ticked
+  by default; HKCU `SystemFileAssociations` for every supported image type and `Directory`; classic verb, so on
+  Windows 11 it is under "Show more options": a top-level entry needs a packaged IExplorerCommand, out of scope.
+  Make4K became single-instance so a multi-selection, one process per file, lands in one window as one batch.
+  Files are only added to the list; the user presses Make 4K)
 
 ## E5. Android version (Later)
 
