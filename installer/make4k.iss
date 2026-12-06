@@ -77,8 +77,13 @@ Name: "contextmenu"; Description: "Add 'Make 4K' to the right-click menu for ima
 ; into a folder that already holds other files with these names.
 Type: filesandordirs; Name: "{app}\data"; Check: IsUpgradeInPlace
 Type: filesandordirs; Name: "{app}\engine"; Check: IsUpgradeInPlace
-Type: files; Name: "{app}\*.dll"; Check: IsUpgradeInPlace
-Type: files; Name: "{app}\*.json"; Check: IsUpgradeInPlace
+; Files by name, never wildcards, so other programs' files are safe even in a
+; shared folder (bug #92). Keep in step with the Release folder's top level.
+Type: files; Name: "{app}\flutter_windows.dll"; Check: IsUpgradeInPlace
+Type: files; Name: "{app}\msvcp140.dll"; Check: IsUpgradeInPlace
+Type: files; Name: "{app}\vcruntime140.dll"; Check: IsUpgradeInPlace
+Type: files; Name: "{app}\vcruntime140_1.dll"; Check: IsUpgradeInPlace
+Type: files; Name: "{app}\native_assets.json"; Check: IsUpgradeInPlace
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -136,6 +141,52 @@ begin
   Result := RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', Previous) and
     (CompareText(RemoveBackslashUnlessRoot(Previous), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) = 0) and
     FileExists(ExpandConstant('{app}\make4k.exe'));
+end;
+
+// Make4K goes in a folder of its own: an empty or new folder, or one that
+// already holds Make4K (an upgrade). Installing into a shared folder such as
+// D:\Apps would let later upgrades clear files there (bug #92).
+function FolderIsUsable(Dir: String): Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := True;
+  Dir := AddBackslash(Dir);
+  if FileExists(Dir + 'make4k.exe') then Exit;
+  if FindFirst(Dir + '*', FindRec) then
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          Result := False;
+          Exit;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+end;
+
+const
+  FolderInUseMessage = 'This folder already holds other files. Choose an empty folder for Make4K, ' +
+    'or one with a name of its own (e.g. ...\Make4K).';
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and not FolderIsUsable(WizardDirValue()) then
+  begin
+    MsgBox(FolderInUseMessage, mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+// Also for silent installs (/DIR=), which skip the folder page.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not FolderIsUsable(ExpandConstant('{app}')) then
+    Result := FolderInUseMessage;
 end;
 
 // The uninstaller doesn't close running apps the way Setup does (Restart
