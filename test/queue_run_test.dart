@@ -183,8 +183,16 @@ void main() {
     expect(describeFailure(ImageDecodeException('x')), contains("Can't read this image"));
     expect(describeFailure(EngineException('AI engine failed (exit code 3)', 'details')), 'AI engine failed (exit code 3)');
     expect(
+      describeFailure(ImageDecodeException('x', "Can't open the file: The system cannot find the file specified.")),
+      "Can't open the file: The system cannot find the file specified.",
+    );
+    expect(
+      describeFailure(SaveException(r'C:\pics\a_4K.jpg', r"Couldn't save the 4K image in C:\pics: Access is denied.")),
+      r"Couldn't save the 4K image in C:\pics: Access is denied.",
+    );
+    expect(
       describeFailure(const FileSystemException('Cannot open file', 'x', OSError('Access is denied.', 5))),
-      "Couldn't save the 4K image: Access is denied.",
+      'File error: Access is denied. (x)',
     );
   });
 }
