@@ -5,11 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only token; nothing here needs to write (bug #73).
+permissions:
+  contents: read
+
 jobs:
   build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Test the release helper script
         shell: pwsh
