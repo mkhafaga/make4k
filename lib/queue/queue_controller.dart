@@ -199,7 +199,12 @@ class QueueController extends ChangeNotifier {
 
   /// Makes every pending image 4K, one at a time. Failed and cancelled images
   /// from an earlier run are retried.
-  Future<RunSummary> start(Upscaler upscaler, {required UpscaleModel model, required int gpuId}) async {
+  Future<RunSummary> start(
+    Upscaler upscaler, {
+    required UpscaleModel model,
+    required int gpuId,
+    bool detailBoost = true,
+  }) async {
     if (_running) return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
     for (final i in _items) {
       if (i.state == QueueItemState.failed || i.state == QueueItemState.cancelled) {
@@ -242,6 +247,7 @@ class QueueController extends ChangeNotifier {
             model: model,
             gpuId: gpuId,
             cancel: token,
+            detailBoost: detailBoost,
             onProgress: (stage, value) {
               next
                 ..stage = stage

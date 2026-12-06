@@ -41,6 +41,7 @@ abstract class Upscaler {
     required int gpuId,
     UpscaleProgress? onProgress,
     CancelToken? cancel,
+    bool detailBoost = true,
   });
 }
 
@@ -54,8 +55,8 @@ Future<ImageDims> _decodeUprightInIsolate(String src, String dstPng) =>
 Future<ImageDims> _resizeInIsolate(String src, String dstPng, int longSide) =>
     Isolate.run(() => resizeLongSide(src, dstPng, longSide));
 
-Future<ImageDims> _saveInIsolate(String src, String dst, bool jpeg) =>
-    Isolate.run(() => saveFinal4K(src, dst, jpeg: jpeg));
+Future<ImageDims> _saveInIsolate(String src, String dst, bool jpeg, bool detailBoost) =>
+    Isolate.run(() => saveFinal4K(src, dst, jpeg: jpeg, detailBoost: detailBoost));
 
 class UpscalePipeline implements Upscaler {
   UpscalePipeline(this.engine);
@@ -73,6 +74,7 @@ class UpscalePipeline implements Upscaler {
     required int gpuId,
     UpscaleProgress? onProgress,
     CancelToken? cancel,
+    bool detailBoost = true,
   }) async {
     void checkCancelled() {
       if (cancel?.isCancelled ?? false) throw UpscaleCancelled();
@@ -117,7 +119,7 @@ class UpscalePipeline implements Upscaler {
       onProgress?.call(UpscaleStage.saving, _prepareShare + aiShare);
       final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha);
       final dest = uniqueOutputPath(input, jpeg: jpeg, exists: (f) => File(f).existsSync());
-      final result = await _saveInIsolate(current, dest, jpeg);
+      final result = await _saveInIsolate(current, dest, jpeg, detailBoost);
       onProgress?.call(UpscaleStage.done, 1);
 
       return UpscaleResult(

@@ -45,6 +45,8 @@ class _FakeHost implements NativeHost {
 
 /// Finishes every image at once.
 class _InstantUpscaler implements Upscaler {
+  final boosts = <bool>[];
+
   @override
   Future<UpscaleResult> run(
     String inputPath, {
@@ -52,7 +54,9 @@ class _InstantUpscaler implements Upscaler {
     required int gpuId,
     UpscaleProgress? onProgress,
     CancelToken? cancel,
+    bool detailBoost = true,
   }) async {
+    boosts.add(detailBoost);
     onProgress?.call(UpscaleStage.upscaling, 0.5);
     return UpscaleResult(
       outputPath: p.join(p.dirname(inputPath), '${p.basenameWithoutExtension(inputPath)}_4K.png'),
@@ -81,14 +85,17 @@ void main() {
     return file;
   }
 
+  late _InstantUpscaler upscaler;
+
   Future<void> pumpApp(WidgetTester tester, {EngineStatus? status}) async {
+    upscaler = _InstantUpscaler();
     tester.view
       ..physicalSize = const Size(1100, 800)
       ..devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(Make4KApp(
       engine: _FakeEngine(status ?? EngineStatus.missing()),
-      upscaler: _InstantUpscaler(),
+      upscaler: upscaler,
       host: host,
       // Run file work inline: isolates don't advance under the test clock.
       queue: QueueController(background: <R>(work) async => work()),
@@ -189,6 +196,29 @@ void main() {
       find.ancestor(of: find.text('Make 4K'), matching: find.bySubtype<ButtonStyleButton>()),
     );
     expect(button.onPressed, isNull);
+  });
+
+  testWidgets('Detail boost is on by default and can be turned off', (tester) async {
+    host.nextPick = [makePng('a.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+
+    final chip = find.widgetWithText(FilterChip, 'Detail boost');
+    expect(tester.widget<FilterChip>(chip).selected, isTrue);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    await tester.tap(chip);
+    await tester.pump();
+    expect(tester.widget<FilterChip>(chip).selected, isFalse);
+    host.nextPick = [makePng('b.png', 64, 48)];
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    expect(upscaler.boosts, [true, false]);
   });
 
   group('engine status', () {

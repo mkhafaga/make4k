@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:image/image.dart' as img;
 
+import 'detail_boost.dart';
 import 'upscale_plan.dart';
 
 class ImageDecodeException implements Exception {
@@ -59,12 +60,14 @@ ImageDims resizeLongSide(String src, String dstPng, int longSide) {
 }
 
 /// Resizes [src] to 4K (longest side exactly 3840) and saves it to [dst] as
-/// JPEG (quality 95) or PNG. Writes to a temporary `.part` file first so a
+/// JPEG (quality 95) or PNG, sharpened with [applyDetailBoost] when
+/// [detailBoost] is on. Writes to a temporary `.part` file first so a
 /// failure never leaves a half-written result.
-ImageDims saveFinal4K(String src, String dst, {required bool jpeg}) {
+ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBoost = false}) {
   final image = _read(src);
   final size = outputSize(image.width, image.height);
-  final out = _resize(image, size.width, size.height);
+  var out = _resize(image, size.width, size.height);
+  if (detailBoost) out = applyDetailBoost(out);
   final bytes = jpeg ? img.encodeJpg(out, quality: 95) : img.encodePng(out, level: 6);
   final part = File('$dst.part');
   part.writeAsBytesSync(bytes, flush: true);

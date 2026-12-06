@@ -86,6 +86,9 @@ class _HomeScreenState extends State<HomeScreen> {
   EngineStatus? _status;
   StreamSubscription<List<String>>? _drops;
 
+  /// Sharpen the final 4K image (S2.5). Remembered across launches in S3.4.
+  bool _detailBoost = true;
+
   QueueController get _queue => widget.queue;
 
   @override
@@ -135,7 +138,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _start() async {
     final gpu = _status?.selected;
     if (gpu == null) return;
-    final r = await _queue.start(widget.upscaler, model: UpscaleModel.photo, gpuId: gpu.id);
+    final r = await _queue.start(
+      widget.upscaler,
+      model: UpscaleModel.photo,
+      gpuId: gpu.id,
+      detailBoost: _detailBoost,
+    );
     if (!mounted) return;
     final parts = [
       if (r.done > 0) '${r.done} image${r.done == 1 ? '' : 's'} saved as 4K',
@@ -241,8 +249,24 @@ class _HomeScreenState extends State<HomeScreen> {
         // A Row, not Center: Center would grow to the full window height here
         // and squeeze the list out of view.
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [Flexible(child: EngineStatusBanner(status: _status))],
+          children: [
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [Flexible(child: EngineStatusBanner(status: _status))],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Tooltip(
+              message: 'Sharpen fine detail in the 4K result',
+              child: FilterChip(
+                avatar: const Icon(Icons.auto_fix_high, size: 18),
+                label: const Text('Detail boost'),
+                selected: _detailBoost,
+                onSelected: running ? null : (on) => setState(() => _detailBoost = on),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -46,9 +46,9 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: Unsupported formats (webp/heic) handled or reported
 
 **S2.5 Detail boost (v1.0).** As a user, my 4K images look crisp, not soft or waxy.
-- [ ] T: Light sharpening (unsharp mask) after the final resize, tuned on photos and art
-- [ ] T: Detail boost on/off setting (default on), applied to the final image only
-- [ ] T: Tests: the boost raises measured fine detail and doesn't create halos on flat areas
+- [x] T: Light sharpening (unsharp mask) after the final resize, tuned on photos and art
+- [x] T: Detail boost on/off setting (default on), applied to the final image only
+- [x] T: Tests: the boost raises measured fine detail and doesn't create halos on flat areas
 
 **S2.6 More AI models (v1.0).** As a user, I can try a model that keeps more natural texture.
 - [ ] T: Add `realesr-general-x4v3` (BSD-3), with its denoise strength as a setting

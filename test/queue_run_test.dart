@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 /// [fail] is called for its file, and stops when cancelled.
 class FakeUpscaler implements Upscaler {
   final calls = <String>[];
+  final boosts = <bool>[];
   final _pending = <String, Completer<UpscaleResult>>{};
   final _progress = <String, UpscaleProgress?>{};
 
@@ -23,9 +24,11 @@ class FakeUpscaler implements Upscaler {
     required int gpuId,
     UpscaleProgress? onProgress,
     CancelToken? cancel,
+    bool detailBoost = true,
   }) {
     final name = p.basename(inputPath);
     calls.add(name);
+    boosts.add(detailBoost);
     final c = Completer<UpscaleResult>();
     _pending[name] = c;
     _progress[name] = onProgress;
