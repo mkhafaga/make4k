@@ -9,7 +9,8 @@
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // One Make4K per session: if it is already running, hand it our files
-  // (Explorer's right-click "Make 4K" on several images) and exit.
+  // (Explorer's right-click "Make 4K" on several images) and exit. This also
+  // creates the mutex the uninstaller checks for (see single_instance.cpp).
   if (single_instance::ForwardToRunningInstance()) {
     return EXIT_SUCCESS;
   }

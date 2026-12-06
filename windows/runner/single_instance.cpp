@@ -6,10 +6,13 @@ namespace single_instance {
 
 namespace {
 
-// Per session ("Local\"), so two users signed in at once each get their own
-// Make4K. The GUID is the installer's AppId.
-constexpr wchar_t kMutexName[] =
-    L"Local\\Make4K.SingleInstance.{76554916-B721-46DA-BF9D-DB93568459C9}";
+// Held by every running Make4K for the life of its process. Two jobs:
+//  - single instance: a later process that finds it sends its files on;
+//  - the uninstaller checks for it (installer/make4k.iss, AppRunningMutex)
+//    and asks for Make4K to be closed first (#43). Keep the names in step.
+// Unprefixed names live in the session's own namespace (as with "Local\"),
+// so two users signed in at once each get their own Make4K.
+constexpr wchar_t kMutexName[] = L"Make4K.AppRunning";
 
 // Window property that marks the Make4K main window. The window class name is
 // Flutter's generic one, shared with every other Flutter app.

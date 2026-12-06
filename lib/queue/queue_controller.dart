@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../engine/engine_service.dart';
-import '../pipeline/image_ops.dart' show ImageDecodeException;
+import '../pipeline/image_ops.dart' show ImageDecodeException, SaveException, osMessage;
 import '../pipeline/upscale_pipeline.dart';
 import '../pipeline/upscale_plan.dart';
 import 'image_header.dart';
@@ -52,7 +52,7 @@ class QueueItem {
 
   int? get aiPasses {
     final w = width, h = height;
-    return w == null || h == null ? null : planAiPasses(w > h ? w : h);
+    return w == null || h == null ? null : planAiPassesFor(w, h);
   }
 
   ({int width, int height})? get outputDims {
@@ -87,10 +87,11 @@ List<String> Function() _listImagesJob(String dir) => () => _imagesIn(dir);
 
 /// Short, user-facing reason an image failed.
 String describeFailure(Object error) => switch (error) {
-      ImageDecodeException() => "Can't read this image (unsupported or damaged file)",
+      ImageDecodeException(:final message) => message,
+      SaveException(:final message) => message,
       EngineException(:final message) => message,
-      FileSystemException(:final osError, :final message) =>
-        "Couldn't save the 4K image: ${osError?.message.trim() ?? message}",
+      // Not known to be about saving: reading the original fails this way too (bug #31).
+      FileSystemException(:final path) => 'File error: ${osMessage(error)}${path == null ? '' : ' ($path)'}',
       _ => error.toString(),
     };
 
