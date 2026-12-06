@@ -38,6 +38,22 @@ jobs:
         shell: pwsh
         run: ./tools/release_check.ps1 -Tag $env:RELEASE_TAG
 
+      # Only commits already on main (merged through a reviewed PR) can be released: a tag on any other commit
+      # fails here (bug #70). "identical" or "behind" means main contains the tagged commit.
+      - name: Check the tagged commit is on main
+        if: env.RELEASE_TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $status = gh api "repos/$env:GH_REPO/compare/main...$env:GITHUB_SHA" --jq .status
+          if ($LASTEXITCODE -ne 0) { throw "Could not compare $env:GITHUB_SHA with main" }
+          if ($status -notin 'identical', 'behind') {
+            throw "Tag $env:RELEASE_TAG points at $env:GITHUB_SHA, which is not on main ($status). Merge it first, then tag main."
+          }
+          Write-Host "$env:GITHUB_SHA is on main ($status)"
+
       - uses: ./.github/actions/build-and-test
 
       - name: Install Inno Setup if missing
