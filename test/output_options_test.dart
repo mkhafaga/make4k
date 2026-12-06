@@ -146,6 +146,32 @@ void main() {
     expect(q.items.single.error, 'The output folder no longer exists: $gone');
   });
 
+  test('an output folder removed during the run fails the image; nothing is saved elsewhere', () async {
+    final folder = Directory(p.join(tmp.path, 'results'))..createSync();
+    final src = makeImage('g.jpg');
+    await expectLater(
+      pipeline.run(
+        src,
+        model: UpscaleModel.photo,
+        gpuId: 0,
+        output: OutputOptions(folder: folder.path),
+        // The result's name is picked right after this, in the same step.
+        onProgress: (stage, _) {
+          if (stage == UpscaleStage.saving) folder.deleteSync(recursive: true);
+        },
+      ),
+      throwsA(
+        isA<SaveException>().having(
+          (e) => e.message,
+          'message',
+          "Can't save the 4K image in the output folder: the folder no longer exists",
+        ),
+      ),
+    );
+    expect(folder.existsSync(), isFalse, reason: 'never created again');
+    expect(File(p.join(tmp.path, 'g_4K.jpg')).existsSync(), isFalse, reason: 'never saved elsewhere');
+  });
+
   test('a read-only output folder fails the image with a clear reason', () async {
     final folder = Directory(p.join(tmp.path, 'locked'))..createSync();
     // Windows ignores the read-only flag on folders: deny everyone (S-1-1-0)
