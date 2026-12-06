@@ -44,6 +44,31 @@ class SaveException implements Exception {
 /// package's own limit. Bigger images would need several GB of memory.
 const maxImagePixels = 1 << 28;
 
+/// Most memory one decoded image may take: 1 GiB, the size of the largest
+/// 8-bit RGBA image ([maxImagePixels] x 4 bytes). A 16-bit or floating-point
+/// PNG or TIFF of the same size would need 2 to 4 times that (bug #68).
+const maxDecodedBytes = maxImagePixels * 4;
+
+/// Bytes the image package needs to hold the decoded pixels described by
+/// [info]: channels x bytes per sample per pixel. Formats that always decode
+/// to 8 bits per channel count as 4 bytes per pixel.
+int decodedBytes(img.DecodeInfo info) {
+  var bytesPerPixel = 4;
+  if (info is img.PngInfo) {
+    final channels = switch (info.colorType) { 0 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 1 };
+    bytesPerPixel = channels * (info.bits > 8 ? 2 : 1);
+  } else if (info is img.TiffInfo && info.images.isNotEmpty) {
+    final tiff = info.images.first;
+    final sampleBytes = (tiff.bitsPerSample + 7) ~/ 8;
+    bytesPerPixel = math.max(1, tiff.samplesPerPixel) * math.max(1, sampleBytes);
+  }
+  return info.width * info.height * math.max(bytesPerPixel, 1);
+}
+
+String tooMuchMemoryMessage(img.DecodeInfo info) =>
+    'Too large: ${_megapixels(info.width * info.height)} megapixels at this color depth would need '
+    '${(decodedBytes(info) / (1 << 30)).toStringAsFixed(1)} GB of memory (the limit is 1 GB)';
+
 typedef ImageDims = ({int width, int height, bool hasAlpha});
 
 /// What [decodeUpright] found: the upright size of the original, whether it
@@ -181,6 +206,9 @@ ImageDims _dims(img.Image i) => (width: i.width, height: i.height, hasAlpha: i.h
     }
     if (info.width * info.height > maxImagePixels) {
       throw ImageDecodeException(path, tooLargeMessage(info.width, info.height));
+    }
+    if (decodedBytes(info) > maxDecodedBytes) {
+      throw ImageDecodeException(path, tooMuchMemoryMessage(info));
     }
     if (decoder is img.JpegDecoder && jpegIsTruncated(bytes)) {
       throw ImageDecodeException(path, 'The image file is incomplete (cut off, e.g. by an interrupted copy)');
