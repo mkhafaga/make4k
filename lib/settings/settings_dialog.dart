@@ -8,7 +8,7 @@ import 'app_settings.dart';
 /// Where the next run's results go, for short notes in the UI.
 String describeDestination(String? folder) => folder == null ? 'next to the original' : 'in $folder';
 
-/// Output settings: file format, JPEG quality and output folder. Every change
+/// Output settings: shape, file format, JPEG quality and output folder. Every change
 /// is passed to [onChanged] at once (and saved there); there is no Cancel.
 ///
 /// Model, Detail boost and Restore faces stay in the bottom bar.
@@ -65,7 +65,44 @@ class _SettingsDialogState extends State<SettingsDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Save 4K images as', style: theme.textTheme.titleSmall),
+              Text('Shape of 4K images', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              SegmentedButton<OutputShape>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: OutputShape.longSide,
+                    label: Text('Keep shape'),
+                    icon: Icon(Icons.photo_size_select_large),
+                  ),
+                  ButtonSegment(value: OutputShape.fit, label: Text('Fit 16:9'), icon: Icon(Icons.fit_screen_outlined)),
+                  ButtonSegment(value: OutputShape.fill, label: Text('Fill 16:9'), icon: Icon(Icons.crop)),
+                ],
+                selected: {_s.shape},
+                onSelectionChanged: (v) => _set(_s.copyWith(shape: v.single)),
+              ),
+              const SizedBox(height: 6),
+              Text(switch (_s.shape) {
+                OutputShape.longSide => 'The longest side becomes 3840 pixels; nothing is cut off or added.',
+                OutputShape.fit =>
+                  'The whole image inside 3840 × 2160. The empty sides show a blurred copy of the image '
+                      '(transparent for images with transparency).',
+                OutputShape.fill => 'Fills 3840 × 2160 exactly; what sticks out is cut off evenly on both sides.',
+              }, style: note),
+              CheckboxListTile(
+                key: const ValueKey('swap-portrait'),
+                value: _s.swapPortrait,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('Portrait images become 2160 × 3840'),
+                subtitle: Text(
+                  _s.shape == OutputShape.longSide ? 'Only for Fit and Fill.' : 'Turned upright instead of landscape.',
+                ),
+                onChanged: _s.shape == OutputShape.longSide
+                    ? null
+                    : (on) => _set(_s.copyWith(swapPortrait: on ?? true)),
+              ),
+              heading('Save 4K images as'),
               const SizedBox(height: 8),
               SegmentedButton<OutputFormat>(
                 showSelectedIcon: false,

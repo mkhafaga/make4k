@@ -522,6 +522,7 @@ void main() {
       await tester.drag(find.byType(Slider), const Offset(-600, 0));
       await tester.pump();
       host.nextFolder = out.path;
+      await tester.ensureVisible(find.text('Choose…')); // the dialog scrolls in short windows
       await tester.tap(find.text('Choose…'));
       await tester.pump();
       expect(find.text(out.path), findsOneWidget);
@@ -545,6 +546,7 @@ void main() {
       await tester.tap(find.text('PNG'));
       await tester.pump();
       expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNull);
+      await tester.ensureVisible(find.text('Next to the original')); // the dialog scrolls in short windows
       await tester.tap(find.text('Next to the original'));
       await tester.pump();
       await tester.tap(find.text('Done'));
@@ -555,11 +557,69 @@ void main() {
       expect(find.textContaining('saved as 4K next to the original'), findsOneWidget);
     });
 
+    testWidgets('output shape: chosen in settings, shown in the list, used for the run, remembered', (tester) async {
+      host.nextPick = [makePng('photo.png', 800, 600), makePng('tall.png', 600, 800)];
+      await pumpApp(tester, status: EngineStatus.fromDevices(gpu), settings: SettingsStore(settingsPath));
+      await tester.tap(find.text('Add images'));
+      await settle(tester);
+      expect(find.text('800 × 600 → 3840 × 2880 · 2 × 4× AI'), findsOneWidget);
+      expect(find.text('600 × 800 → 2880 × 3840 · 2 × 4× AI'), findsOneWidget);
+
+      CheckboxListTile swap() => tester.widget(find.byKey(const ValueKey('swap-portrait')));
+      OutputShape shown() =>
+          tester.widget<SegmentedButton<OutputShape>>(find.byType(SegmentedButton<OutputShape>)).selected.single;
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(shown(), OutputShape.longSide);
+      expect(swap().onChanged, isNull, reason: 'only for Fit and Fill');
+      await tester.tap(find.text('Fit 16:9'));
+      await tester.pump();
+      expect(find.textContaining('blurred copy of the image'), findsOneWidget);
+      expect(swap().onChanged, isNotNull);
+      expect(swap().value, isTrue);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      // Fit shows a 4:3 image 2880 wide: one AI pass is enough.
+      expect(find.text('800 × 600 → 3840 × 2160 (fit) · 4× AI'), findsOneWidget);
+      expect(find.text('600 × 800 → 2160 × 3840 (fit) · 4× AI'), findsOneWidget);
+
+      // Fill, keeping portrait images in a landscape frame.
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fill 16:9'));
+      await tester.pump();
+      await tester.tap(find.text('Portrait images become 2160 × 3840'));
+      await tester.pump();
+      expect(swap().value, isFalse);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('800 × 600 → 3840 × 2160 (fill) · 2 × 4× AI'), findsOneWidget);
+      expect(find.text('600 × 800 → 3840 × 2160 (fill) · 2 × 4× AI'), findsOneWidget);
+
+      await tester.tap(find.text('Make 4K'));
+      await settle(tester);
+      expect(upscaler.outputs, [
+        for (var i = 0; i < 2; i++) const OutputOptions(shape: OutputShape.fill, swapPortrait: false),
+      ]);
+
+      await restart(tester);
+      expect(
+        SettingsStore(settingsPath).load().output,
+        const OutputOptions(shape: OutputShape.fill, swapPortrait: false),
+      );
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(shown(), OutputShape.fill);
+      expect(swap().value, isFalse);
+    });
+
     testWidgets('cancelling the folder picker keeps saving next to the original', (tester) async {
       await pumpApp(tester, settings: SettingsStore(settingsPath));
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       host.nextFolder = null;
+      await tester.ensureVisible(find.text('In this folder')); // the dialog scrolls in short windows
       await tester.tap(find.text('In this folder'));
       await tester.pump();
       expect(SettingsStore(settingsPath).load().outputFolder, isNull);

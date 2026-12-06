@@ -25,6 +25,8 @@ void main() {
     format: OutputFormat.png,
     jpegQuality: 80,
     outputFolder: r'D:\Pictures\4K',
+    shape: OutputShape.fit,
+    swapPortrait: false,
   );
 
   test('defaults match the app before settings existed', () {
@@ -34,6 +36,24 @@ void main() {
     expect(d.restoreFaces, isFalse);
     expect(d.output, const OutputOptions());
     expect(d.jpegQuality, 95);
+    expect(d.shape, OutputShape.longSide);
+    expect(d.swapPortrait, isTrue);
+  });
+
+  test('the shape is part of the output options', () {
+    expect(
+      custom.output,
+      const OutputOptions(
+        format: OutputFormat.png,
+        jpegQuality: 80,
+        folder: r'D:\Pictures\4K',
+        shape: OutputShape.fit,
+        swapPortrait: false,
+      ),
+    );
+    expect(custom.copyWith(shape: OutputShape.fill).output.shape, OutputShape.fill);
+    expect(custom.copyWith(swapPortrait: true).output.swapPortrait, isTrue);
+    expect(custom.copyWith(jpegQuality: 70).shape, OutputShape.fit);
   });
 
   test('a missing file gives the defaults', () {
@@ -89,6 +109,8 @@ void main() {
           'format': 'png',
           'jpegQuality': 5, // out of range
           'outputFolder': '',
+          'shape': 'square', // unknown shape
+          'swapPortrait': 1, // wrong type
         }),
       );
     final s = SettingsStore(path).load();
@@ -98,6 +120,17 @@ void main() {
     expect(s.format, OutputFormat.png);
     expect(s.jpegQuality, defaultJpegQuality);
     expect(s.outputFolder, isNull);
+    expect(s.shape, OutputShape.longSide);
+    expect(s.swapPortrait, isTrue);
+  });
+
+  test('a file from before shapes existed loads with Long side', () {
+    File(path)
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({'model': 'art', 'format': 'jpeg', 'jpegQuality': 90}));
+    final s = SettingsStore(path).load();
+    expect((s.shape, s.swapPortrait), (OutputShape.longSide, true));
+    expect(s.format, OutputFormat.jpeg);
   });
 
   test('unknown keys are ignored, and kept when saving', () {
@@ -106,7 +139,7 @@ void main() {
       ..writeAsStringSync(
         jsonEncode({
           'model': 'art',
-          'shape': 'square',
+          'theme': 'neon',
           'future': {'a': 1},
         }),
       );
@@ -115,7 +148,7 @@ void main() {
     expect(s.model, UpscaleModel.art);
     store.save(s.copyWith(detailBoost: false));
     final json = jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
-    expect(json['shape'], 'square');
+    expect(json['theme'], 'neon');
     expect(json['future'], {'a': 1});
     expect(json['detailBoost'], false);
   });

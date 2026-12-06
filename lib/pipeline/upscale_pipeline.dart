@@ -22,6 +22,7 @@ class UpscaleResult {
     this.facesRestored,
     this.faceError,
     this.note,
+    this.shape,
   });
 
   final String outputPath;
@@ -40,6 +41,11 @@ class UpscaleResult {
   /// Something the user should know about the result, e.g. that only the
   /// first frame of an animated image was used.
   final String? note;
+
+  /// How the original became the result (output shape, S2.2), in the
+  /// original's upright pixels; null for results made without one (tests).
+  /// The compare view uses it to line the original up with the result.
+  final ShapePlan? shape;
 
   @override
   String toString() => '${sourceWidth}x$sourceHeight -> ${width}x$height (${describePlan(aiPasses)}) -> $outputPath';
@@ -94,8 +100,13 @@ abstract class Upscaler {
 // arguments: a closure built inside run() would drag run()'s whole context
 // (including onProgress, which can reach the widget tree) into the isolate
 // message and fail with "object is unsendable".
-Future<SourceInfo> _decodeUprightInIsolate(String src, String dstPng, String alphaPng) =>
-    Isolate.run(() => decodeUpright(src, dstPng, alphaPng: alphaPng));
+Future<SourceInfo> _decodeUprightInIsolate(
+  String src,
+  String dstPng,
+  String alphaPng,
+  OutputShape shape,
+  bool swapPortrait,
+) => Isolate.run(() => decodeUpright(src, dstPng, alphaPng: alphaPng, shape: shape, swapPortrait: swapPortrait));
 
 Future<ImageDims> _resizeInIsolate(String src, String dstPng, int width, int height) =>
     Isolate.run(() => resizeTo(src, dstPng, width, height));
@@ -108,6 +119,8 @@ Future<ImageDims> _saveInIsolate(
   bool detailBoost,
   String? alphaPng,
   bool inOutputFolder,
+  OutputShape shape,
+  bool portraitFrame,
 ) => Isolate.run(
   () => saveFinal4K(
     src,
@@ -117,6 +130,8 @@ Future<ImageDims> _saveInIsolate(
     detailBoost: detailBoost,
     alphaPng: alphaPng,
     inOutputFolder: inOutputFolder,
+    shape: shape,
+    portraitFrame: portraitFrame,
   ),
 );
 
@@ -162,9 +177,20 @@ class UpscalePipeline implements Upscaler {
       final sourcePng = p.join(tmp.path, 'source.png');
       var current = sourcePng;
       final alphaPng = p.join(tmp.path, 'alpha.png');
-      final source = await _decodeUprightInIsolate(input, current, alphaPng);
-      final passes = planAiPassesFor(source.width, source.height);
-      var size = (width: source.width, height: source.height);
+      final source = await _decodeUprightInIsolate(input, current, alphaPng, output.shape, output.swapPortrait);
+      // The output shape (S2.2) decides which part of the image is used and
+      // how big it is shown, and so how many AI passes it needs. With Fill,
+      // the decoded image is already only the part that is kept, so faces
+      // are restored on that part and their boxes line up.
+      final portraitFrame = usesPortraitFrame(
+        source.width,
+        source.height,
+        output.shape,
+        swapPortrait: output.swapPortrait,
+      );
+      final shapePlan = planShape(source.width, source.height, output.shape, portraitFrame: portraitFrame);
+      final passes = shapePlan.aiPasses;
+      var size = (width: source.workWidth, height: source.workHeight);
 
       // Faces are restored only after an AI upscale: in images that are
       // already 4K, faces have more detail than GFPGAN's 512 px crop.
@@ -251,6 +277,8 @@ class UpscalePipeline implements Upscaler {
           detailBoost,
           source.hasAlpha ? alphaPng : null,
           folder != null,
+          output.shape,
+          portraitFrame,
         );
       } on Object {
         if (reserved) _deleteEmpty(dest);
@@ -268,6 +296,7 @@ class UpscalePipeline implements Upscaler {
         facesRestored: facesRestored,
         faceError: faceError,
         note: source.note,
+        shape: shapePlan,
       );
     } finally {
       try {

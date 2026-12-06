@@ -21,6 +21,8 @@ class AppSettings {
     this.format = OutputFormat.original,
     this.jpegQuality = defaultJpegQuality,
     this.outputFolder,
+    this.shape = OutputShape.longSide,
+    this.swapPortrait = true,
   });
 
   final UpscaleModel model;
@@ -32,7 +34,19 @@ class AppSettings {
   /// Folder for the results, or null to save each next to its original.
   final String? outputFolder;
 
-  OutputOptions get output => OutputOptions(format: format, jpegQuality: jpegQuality, folder: outputFolder);
+  /// How images that aren't 16:9 become 4K (S2.2).
+  final OutputShape shape;
+
+  /// Fit and Fill: portrait images get a 2160 x 3840 frame.
+  final bool swapPortrait;
+
+  OutputOptions get output => OutputOptions(
+    format: format,
+    jpegQuality: jpegQuality,
+    folder: outputFolder,
+    shape: shape,
+    swapPortrait: swapPortrait,
+  );
 
   AppSettings copyWith({
     UpscaleModel? model,
@@ -41,6 +55,8 @@ class AppSettings {
     OutputFormat? format,
     int? jpegQuality,
     String? Function()? outputFolder,
+    OutputShape? shape,
+    bool? swapPortrait,
   }) => AppSettings(
     model: model ?? this.model,
     detailBoost: detailBoost ?? this.detailBoost,
@@ -48,6 +64,8 @@ class AppSettings {
     format: format ?? this.format,
     jpegQuality: jpegQuality ?? this.jpegQuality,
     outputFolder: outputFolder != null ? outputFolder() : this.outputFolder,
+    shape: shape ?? this.shape,
+    swapPortrait: swapPortrait ?? this.swapPortrait,
   );
 
   Map<String, Object?> toJson() => {
@@ -57,6 +75,8 @@ class AppSettings {
     'format': format.name,
     'jpegQuality': jpegQuality,
     'outputFolder': outputFolder,
+    'shape': shape.name,
+    'swapPortrait': swapPortrait,
   };
 
   /// Reads each key on its own: a missing or invalid value gets its default
@@ -73,6 +93,8 @@ class AppSettings {
       format: byName(OutputFormat.values, json['format']) ?? d.format,
       jpegQuality: quality is int && quality >= minJpegQuality && quality <= 100 ? quality : d.jpegQuality,
       outputFolder: folder is String && folder.isNotEmpty ? folder : null,
+      shape: byName(OutputShape.values, json['shape']) ?? d.shape,
+      swapPortrait: json['swapPortrait'] is bool ? json['swapPortrait'] as bool : d.swapPortrait,
     );
   }
 

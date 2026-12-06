@@ -47,18 +47,25 @@ class QueueItem {
   /// When done: where the 4K image was saved.
   UpscaleResult? result;
 
+  /// The output settings its planned work is shown for (kept in step with
+  /// [QueueController.output]).
+  OutputOptions output = const OutputOptions();
+
   CancelToken? _cancel;
 
   String get name => p.basename(path);
 
-  int? get aiPasses {
+  /// How this image becomes 4K with [output], once its size is known.
+  ShapePlan? get shapePlan {
     final w = width, h = height;
-    return w == null || h == null ? null : planAiPassesFor(w, h);
+    return w == null || h == null ? null : planShapeFor(w, h, output);
   }
 
+  int? get aiPasses => shapePlan?.aiPasses;
+
   ({int width, int height})? get outputDims {
-    final w = width, h = height;
-    return w == null || h == null ? null : outputSize(w, h);
+    final plan = shapePlan;
+    return plan == null ? null : (width: plan.width, height: plan.height);
   }
 
   /// Will be included when "Make 4K" is pressed.
@@ -140,6 +147,20 @@ class QueueController extends ChangeNotifier {
 
   bool get hasPending => _items.any((i) => i.isPending || i.state == QueueItemState.reading);
 
+  OutputOptions _output = const OutputOptions();
+
+  /// The output settings the planned work in the list is shown for (shape:
+  /// target size and AI passes). Set when settings change and by [start].
+  OutputOptions get output => _output;
+  set output(OutputOptions value) {
+    if (value == _output) return;
+    _output = value;
+    for (final i in _items) {
+      i.output = value;
+    }
+    notifyListeners();
+  }
+
   static String _key(String path) => p.normalize(p.absolute(path)).toLowerCase();
 
   /// Adds image files and every image inside the given folders (recursively),
@@ -166,7 +187,7 @@ class QueueController extends ChangeNotifier {
       } else if (!known.add(_key(path))) {
         duplicates++;
       } else {
-        added.add(QueueItem(p.normalize(p.absolute(path))));
+        added.add(QueueItem(p.normalize(p.absolute(path)))..output = _output);
       }
     }
 
@@ -225,6 +246,7 @@ class QueueController extends ChangeNotifier {
     OutputOptions output = const OutputOptions(),
   }) async {
     if (_running) return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
+    this.output = output;
     for (final i in _items) {
       if (i.state == QueueItemState.failed || i.state == QueueItemState.cancelled) {
         i
