@@ -108,6 +108,26 @@ try {
     Assert (-not $text.Contains("`r")) 'notes have CR line endings'
   }
 
+  Test-Case 'relative paths resolve against the PowerShell location' {
+    # In-process from a location that differs from the process folder, as in an interactive session after cd.
+    $rel = Join-Path $work 'rel'
+    New-Item -ItemType Directory (Join-Path $rel 'out') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $rel 'out\Make4K-1.2.3-setup.exe'), 'setup')
+    [IO.File]::WriteAllText((Join-Path $rel 'out\Make4K-1.2.3-portable.zip'), 'zip')
+    Copy-Item $pubspec (Join-Path $rel 'pubspec.yaml')
+    $runner = Join-Path $work 'run_relative.ps1'
+    Set-Content $runner @'
+param($script, $rel)
+[Environment]::CurrentDirectory = [IO.Path]::GetTempPath()
+Set-Location $rel
+& $script -Pubspec pubspec.yaml -DistDir out -NotesFile out/notes.md
+'@
+    $log = & pwsh -NoProfile -File $runner $script $rel 2>&1 | Out-String
+    Assert ($LASTEXITCODE -eq 0) "exit $($LASTEXITCODE): $log"
+    Assert (Test-Path (Join-Path $rel 'out\SHA256SUMS.txt')) "SHA256SUMS.txt not in out: $log"
+    Assert (Test-Path (Join-Path $rel 'out\notes.md')) "notes.md not in out: $log"
+  }
+
   Test-Case 'pubspec without a version fails' {
     $empty = Join-Path $work 'empty.yaml'
     Set-Content $empty "name: make4k`n"

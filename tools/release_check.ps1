@@ -26,6 +26,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Pubspec) { $Pubspec = Join-Path $root 'pubspec.yaml' }
+# .NET file APIs resolve relative paths against the process folder, not the PowerShell location: make them absolute.
+foreach ($name in 'Pubspec', 'DistDir', 'NotesFile') {
+  $value = Get-Variable $name -ValueOnly
+  if ($value) { Set-Variable $name $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($value) }
+}
 
 # Same pattern as tools/package.ps1, so both agree on the version.
 $line = Select-String -Path $Pubspec -Pattern '^version:\s*(\d+\.\d+\.\d+)(?:\+(\d+))?\s*$' | Select-Object -First 1
