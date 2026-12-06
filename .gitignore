@@ -49,3 +49,6 @@ app.*.map.json
 
 # ONNX Runtime headers/lib for building make4k_faces (tools/fetch_engine.ps1)
 /build_deps/
+
+# Installer and portable zip from tools/package.ps1
+/dist/

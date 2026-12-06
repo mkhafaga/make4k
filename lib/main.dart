@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'app_version.dart';
 import 'engine/engine_service.dart';
 import 'engine/engine_status_banner.dart';
 import 'pipeline/upscale_pipeline.dart';
@@ -88,6 +89,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// AI model for the next run (S2.3/S2.6). Remembered across launches in S3.4.
   UpscaleModel _model = UpscaleModel.photo;
 
+  /// Pubspec version from the runner ("1.2.0+3"); "" until it arrives.
+  String _version = '';
+
   QueueController get _queue => widget.queue;
 
   @override
@@ -97,6 +101,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _queue.addListener(_changed);
     widget.engine.probe().then((s) {
       if (mounted) setState(() => _status = s);
+    });
+    widget.host.appVersion().then((v) {
+      if (mounted) setState(() => _version = v);
     });
     if (widget.initialPaths.isNotEmpty) _add(widget.initialPaths);
   }
@@ -125,6 +132,16 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     if (r.added == 0 && notes.isEmpty) notes.add('No images found');
     if (notes.isNotEmpty) _snack(notes.join(' · '));
+  }
+
+  void _showAbout() {
+    showAboutDialog(
+      context: context,
+      applicationName: 'Make4K',
+      applicationVersion: versionDetails(_version),
+      applicationIcon: Icon(Icons.hd_outlined, size: 40, color: Theme.of(context).colorScheme.primary),
+      applicationLegalese: 'Offline AI upscaler by NerdyApps · MIT license',
+    );
   }
 
   Future<void> _pickImages() async => _add(await widget.host.pickImages());
@@ -169,12 +186,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Icon(Icons.hd_outlined, color: theme.colorScheme.primary),
-            const SizedBox(width: 8),
-            const Text('Make4K'),
-          ],
+        title: Tooltip(
+          message: versionLabel(_version),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.hd_outlined, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              const Text('Make4K'),
+            ],
+          ),
         ),
         actions: [
           if (!_queue.isEmpty) ...[
@@ -221,6 +242,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
             const SizedBox(width: 12),
           ],
+          IconButton(
+            tooltip: 'About ${versionLabel(_version)}',
+            onPressed: _showAbout,
+            icon: const Icon(Icons.info_outline),
+          ),
+          const SizedBox(width: 8),
         ],
         bottom: running
             ? PreferredSize(

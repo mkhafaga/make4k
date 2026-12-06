@@ -13,6 +13,7 @@
 //  - files and folders dropped from File Explorer -> Dart "filesDropped"
 //  - Dart "pickImages" / "pickFolders" -> the standard Windows open dialog
 //  - Dart "showInFolder" / "openFile" -> File Explorer / the default app
+//  - Dart "appVersion" -> the pubspec version this build was made from
 // Channel: "make4k/native".
 class NativeBridge {
  public:

@@ -89,8 +89,8 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 ## E4. Packaging & release (v1.0)
 
 **S4.1 Installable app.** As a user, I install Make4K like any Windows app.
-- [ ] T: Installer (Inno Setup) + portable zip
-- [ ] T: Version number shown in the app
+- [x] T: Installer (Inno Setup) + portable zip (per-user, no admin; `tools/package.ps1`; VC++ runtime app-local)
+- [x] T: Version number shown in the app (About button and title tooltip, from the pubspec version via the runner)
 
 **S4.2 Release automation.** As a developer, tagging a version publishes a release.
 - [ ] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release
