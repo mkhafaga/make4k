@@ -109,16 +109,23 @@ ImageDims resizeLongSide(String src, String dstPng, int longSide) {
 }
 
 /// Resizes [src] to 4K (longest side exactly 3840) and saves it to [dst] as
-/// JPEG (quality 95) or PNG, sharpened with [applyDetailBoost] when
-/// [detailBoost] is on. Writes to a temporary `.part` file first so a
+/// JPEG (at [jpegQuality], 1-100) or PNG, sharpened with [applyDetailBoost]
+/// when [detailBoost] is on. Writes to a temporary `.part` file first so a
 /// failure never leaves a half-written result.
-ImageDims saveFinal4K(String src, String dst, {required bool jpeg, bool detailBoost = false, String? alphaPng}) {
+ImageDims saveFinal4K(
+  String src,
+  String dst, {
+  required bool jpeg,
+  int jpegQuality = defaultJpegQuality,
+  bool detailBoost = false,
+  String? alphaPng,
+}) {
   final image = _read(src);
   final size = outputSize(image.width, image.height);
   var out = _resize(image, size.width, size.height);
   if (detailBoost) out = applyDetailBoost(out);
   if (alphaPng != null) out = _withAlpha(out, alphaPng);
-  final bytes = jpeg ? img.encodeJpg(out, quality: 95) : img.encodePng(out, level: 6);
+  final bytes = jpeg ? img.encodeJpg(out, quality: jpegQuality.clamp(1, 100)) : img.encodePng(out, level: 6);
   final part = File('$dst.part');
   part.writeAsBytesSync(bytes, flush: true);
   part.renameSync(dst);

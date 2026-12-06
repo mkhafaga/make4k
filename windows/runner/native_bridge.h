@@ -11,7 +11,8 @@
 // Windows features the app needs without plugins (the project lives on an
 // exFAT drive, where Flutter can't create the links plugins require):
 //  - files and folders dropped from File Explorer -> Dart "filesDropped"
-//  - Dart "pickImages" / "pickFolders" -> the standard Windows open dialog
+//  - Dart "pickImages" / "pickFolders" / "pickOutputFolder" -> the standard
+//    Windows open dialog
 //  - Dart "showInFolder" / "openFile" -> File Explorer / the default app
 // Channel: "make4k/native".
 class NativeBridge {

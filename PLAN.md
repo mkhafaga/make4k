@@ -31,6 +31,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: Save next to original as `name_4K.jpg/png`, never overwrite
 
 **S2.2 Output shape options (v1.0).** As a user, I choose how non-16:9 images become 4K.
+(The choice belongs in the S3.4 Settings dialog and must be remembered there too.)
 - [ ] T: Long side 3840 (keep shape, default)
 - [ ] T: Fit 3840×2160 with blurred background
 - [ ] T: Fill 3840×2160 with centred crop
@@ -80,8 +81,13 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [ ] T: Split slider view with zoom/pan to 100%
 
 **S3.4 Settings (v1.0).** As a user, my choices are remembered.
-- [ ] T: Settings panel: model, shape, format (JPG/PNG), JPG quality, output folder
-- [ ] T: Persist settings between launches
+- [x] T: Settings panel: model, shape, format (JPG/PNG), JPG quality, output folder (gear button opens a dialog
+  with format: Same as original / JPEG / PNG, JPEG quality 60-100 and output folder; model, Detail boost and
+  Restore faces stay in the bottom bar. Shape is left out until S2.2 is built: add it to the dialog and to
+  AppSettings then)
+- [x] T: Persist settings between launches (%APPDATA%\Make4K\settings.json, written atomically, defaults on a
+  missing or corrupt file; window size, position and maximized state in window.json beside it, saved by the
+  Windows runner)
 
 **S3.5 App look (v1.0).**
 - [ ] T: App icon, light/dark theme, window title and about box

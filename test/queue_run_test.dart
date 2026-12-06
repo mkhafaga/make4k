@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/pipeline/image_ops.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
+import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
 
@@ -26,6 +27,7 @@ class FakeUpscaler implements Upscaler {
     CancelToken? cancel,
     bool detailBoost = true,
     bool restoreFaces = false,
+    OutputOptions output = const OutputOptions(),
   }) {
     final name = p.basename(inputPath);
     calls.add(name);
@@ -47,14 +49,16 @@ class FakeUpscaler implements Upscaler {
 
   void progress(String name, double v) => _progress[name]?.call(UpscaleStage.upscaling, v);
 
-  void finish(String name) => _pending[name]!.complete(UpscaleResult(
-        outputPath: p.join(p.dirname(name), '${p.basenameWithoutExtension(name)}_4K.png'),
-        sourceWidth: 10,
-        sourceHeight: 10,
-        width: 3840,
-        height: 3840,
-        aiPasses: 2,
-      ));
+  void finish(String name) => _pending[name]!.complete(
+    UpscaleResult(
+      outputPath: p.join(p.dirname(name), '${p.basenameWithoutExtension(name)}_4K.png'),
+      sourceWidth: 10,
+      sourceHeight: 10,
+      width: 3840,
+      height: 3840,
+      aiPasses: 2,
+    ),
+  );
 
   void fail(String name, Object error) => _pending[name]!.completeError(error);
 }
@@ -69,7 +73,9 @@ void main() {
     q = QueueController();
     up = FakeUpscaler();
     final png = img.encodePng(img.Image(width: 10, height: 10));
-    final files = [for (final n in ['a', 'b', 'c']) File(p.join(tmp.path, '$n.png'))..writeAsBytesSync(png)];
+    final files = [
+      for (final n in ['a', 'b', 'c']) File(p.join(tmp.path, '$n.png'))..writeAsBytesSync(png),
+    ];
     await q.addPaths(files.map((f) => f.path));
   });
   tearDown(() => tmp.deleteSync(recursive: true));
@@ -181,7 +187,10 @@ void main() {
 
   test('describeFailure gives short reasons', () {
     expect(describeFailure(ImageDecodeException('x')), contains("Can't read this image"));
-    expect(describeFailure(EngineException('AI engine failed (exit code 3)', 'details')), 'AI engine failed (exit code 3)');
+    expect(
+      describeFailure(EngineException('AI engine failed (exit code 3)', 'details')),
+      'AI engine failed (exit code 3)',
+    );
     expect(
       describeFailure(const FileSystemException('Cannot open file', 'x', OSError('Access is denied.', 5))),
       "Couldn't save the 4K image: Access is denied.",

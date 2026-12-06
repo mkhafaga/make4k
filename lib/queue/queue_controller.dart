@@ -62,9 +62,7 @@ class QueueItem {
 
   /// Will be included when "Make 4K" is pressed.
   bool get isPending =>
-      state == QueueItemState.ready ||
-      state == QueueItemState.failed ||
-      state == QueueItemState.cancelled;
+      state == QueueItemState.ready || state == QueueItemState.failed || state == QueueItemState.cancelled;
 }
 
 /// Result of adding paths: how many images were queued and how many dropped
@@ -81,18 +79,21 @@ Future<R> _runInIsolate<R>(R Function() work) => Isolate.run(work);
 
 // Background jobs are built here so they capture only the path, never the
 // controller (whose listeners reach the widget tree and can't be sent).
-List<String> Function() _listImagesJob(String dir) => () => _imagesIn(dir);
+List<String> Function() _listImagesJob(String dir) =>
+    () => _imagesIn(dir);
 
-({int width, int height}) Function() _readSizeJob(String path) => () => readImageSize(path);
+({int width, int height}) Function() _readSizeJob(String path) =>
+    () => readImageSize(path);
 
 /// Short, user-facing reason an image failed.
 String describeFailure(Object error) => switch (error) {
-      ImageDecodeException() => "Can't read this image (unsupported or damaged file)",
-      EngineException(:final message) => message,
-      FileSystemException(:final osError, :final message) =>
-        "Couldn't save the 4K image: ${osError?.message.trim() ?? message}",
-      _ => error.toString(),
-    };
+  ImageDecodeException() => "Can't read this image (unsupported or damaged file)",
+  EngineException(:final message) => message,
+  OutputFolderException(:final message) => message,
+  FileSystemException(:final osError, :final message) =>
+    "Couldn't save the 4K image: ${osError?.message.trim() ?? message}",
+  _ => error.toString(),
+};
 
 /// The list of images, and running "Make 4K" over it one image at a time.
 class QueueController extends ChangeNotifier {
@@ -205,6 +206,7 @@ class QueueController extends ChangeNotifier {
     required int gpuId,
     bool detailBoost = true,
     bool restoreFaces = false,
+    OutputOptions output = const OutputOptions(),
   }) async {
     if (_running) return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
     for (final i in _items) {
@@ -250,6 +252,7 @@ class QueueController extends ChangeNotifier {
             cancel: token,
             detailBoost: detailBoost,
             restoreFaces: restoreFaces,
+            output: output,
             onProgress: (stage, value) {
               next
                 ..stage = stage

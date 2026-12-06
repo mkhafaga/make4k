@@ -7,8 +7,10 @@ import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/main.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
+import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:make4k/platform/native_bridge.dart';
 import 'package:make4k/queue/queue_controller.dart';
+import 'package:make4k/settings/app_settings.dart';
 import 'package:path/path.dart' as p;
 
 class _FakeEngine extends EngineService {
@@ -34,6 +36,11 @@ class _FakeHost implements NativeHost {
   @override
   Future<List<String>> pickFolders() async => nextPick;
 
+  String? nextFolder;
+
+  @override
+  Future<String?> pickOutputFolder() async => nextFolder;
+
   @override
   Stream<List<String>> get droppedFiles => drops.stream;
 
@@ -52,6 +59,10 @@ class _InstantUpscaler implements Upscaler {
   final boosts = <bool>[];
   final models = <UpscaleModel>[];
   final faces = <bool>[];
+  final outputs = <OutputOptions>[];
+
+  /// When set, each run waits for it (to test the app mid-run).
+  Completer<void>? gate;
 
   @override
   Future<UpscaleResult> run(
@@ -62,10 +73,13 @@ class _InstantUpscaler implements Upscaler {
     CancelToken? cancel,
     bool detailBoost = true,
     bool restoreFaces = false,
+    OutputOptions output = const OutputOptions(),
   }) async {
     boosts.add(detailBoost);
     models.add(model);
     faces.add(restoreFaces);
+    outputs.add(output);
+    await gate?.future;
     onProgress?.call(UpscaleStage.upscaling, 0.5);
     return UpscaleResult(
       outputPath: p.join(p.dirname(inputPath), '${p.basenameWithoutExtension(inputPath)}_4K.png'),
@@ -97,19 +111,28 @@ void main() {
 
   late _InstantUpscaler upscaler;
 
-  Future<void> pumpApp(WidgetTester tester, {EngineStatus? status, bool faces = true}) async {
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    EngineStatus? status,
+    bool faces = true,
+    SettingsStore? settings,
+    Size size = const Size(1100, 800),
+  }) async {
     upscaler = _InstantUpscaler();
     tester.view
-      ..physicalSize = const Size(1100, 800)
+      ..physicalSize = size
       ..devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(Make4KApp(
-      engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
-      upscaler: upscaler,
-      host: host,
-      // Run file work inline: isolates don't advance under the test clock.
-      queue: QueueController(background: <R>(work) async => work()),
-    ));
+    await tester.pumpWidget(
+      Make4KApp(
+        engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
+        upscaler: upscaler,
+        host: host,
+        // Run file work inline: isolates don't advance under the test clock.
+        queue: QueueController(background: <R>(work) async => work()),
+        settings: settings,
+      ),
+    );
     await tester.pump();
   }
 
@@ -293,10 +316,13 @@ void main() {
 
   group('engine status', () {
     testWidgets('shows the dedicated GPU in use', (tester) async {
-      await pumpApp(tester, status: EngineStatus.fromDevices(const [
-        GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
-        GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
-      ]));
+      await pumpApp(
+        tester,
+        status: EngineStatus.fromDevices(const [
+          GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
+          GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
+        ]),
+      );
       expect(find.text('AI runs on NVIDIA GeForce RTX 4070 Laptop GPU'), findsOneWidget);
     });
 
@@ -314,5 +340,157 @@ void main() {
       await pumpApp(tester);
       expect(find.textContaining('AI engine is missing'), findsOneWidget);
     });
+  });
+
+  group('settings', () {
+    late String settingsPath;
+    setUp(() => settingsPath = p.join(tmp.path, 'appdata', 'Make4K', 'settings.json'));
+
+    /// Ends the app and starts it again with a fresh store on the same file.
+    Future<void> restart(WidgetTester tester, {EngineStatus? status, Size size = const Size(1100, 800)}) async {
+      await tester.pumpWidget(const SizedBox());
+      await pumpApp(tester, status: status, settings: SettingsStore(settingsPath), size: size);
+    }
+
+    UpscaleModel selectedModel(WidgetTester tester) =>
+        tester.widget<SegmentedButton<UpscaleModel>>(find.byType(SegmentedButton<UpscaleModel>)).selected.single;
+    bool chipOn(WidgetTester tester, String label) =>
+        tester.widget<FilterChip>(find.widgetWithText(FilterChip, label)).selected;
+
+    testWidgets('model, Detail boost and Restore faces are remembered across a restart', (tester) async {
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+      expect(selectedModel(tester), UpscaleModel.photo);
+      await tester.tap(find.text('Art'));
+      await tester.tap(find.widgetWithText(FilterChip, 'Detail boost'));
+      await tester.tap(find.widgetWithText(FilterChip, 'Restore faces'));
+      await tester.pump();
+      expect(File(settingsPath).existsSync(), isTrue);
+
+      await restart(tester);
+      expect(selectedModel(tester), UpscaleModel.art);
+      expect(chipOn(tester, 'Detail boost'), isFalse);
+      expect(chipOn(tester, 'Restore faces'), isTrue);
+    });
+
+    testWidgets('output settings are remembered and used for the run', (tester) async {
+      final out = Directory(p.join(tmp.path, 'out'))..createSync();
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Images with transparency are always saved as PNG to keep it.'), findsOneWidget);
+      await tester.tap(find.text('JPEG'));
+      await tester.pump();
+      // Drag the quality slider to its lowest value.
+      await tester.drag(find.byType(Slider), const Offset(-600, 0));
+      await tester.pump();
+      host.nextFolder = out.path;
+      await tester.tap(find.text('Choose…'));
+      await tester.pump();
+      expect(find.text(out.path), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('saved as 4K in ${out.path}'), findsOneWidget);
+
+      await restart(tester, status: EngineStatus.fromDevices(gpu));
+      expect(find.textContaining('saved as 4K in ${out.path}'), findsOneWidget);
+      host.nextPick = [makePng('a.png', 64, 48)];
+      await tester.tap(find.text('Add images'));
+      await settle(tester);
+      await tester.tap(find.text('Make 4K'));
+      await settle(tester);
+      expect(upscaler.outputs.single, OutputOptions(format: OutputFormat.jpeg, jpegQuality: 60, folder: out.path));
+
+      // Back to the defaults; the slider is off for PNG.
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('60'), findsOneWidget);
+      await tester.tap(find.text('PNG'));
+      await tester.pump();
+      expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNull);
+      await tester.tap(find.text('Next to the original'));
+      await tester.pump();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      await restart(tester);
+      expect(SettingsStore(settingsPath).load().output, const OutputOptions(format: OutputFormat.png, jpegQuality: 60));
+      expect(find.textContaining('saved as 4K next to the original'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the folder picker keeps saving next to the original', (tester) async {
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      host.nextFolder = null;
+      await tester.tap(find.text('In this folder'));
+      await tester.pump();
+      expect(SettingsStore(settingsPath).load().outputFolder, isNull);
+    });
+
+    testWidgets('a missing output folder is flagged in settings', (tester) async {
+      SettingsStore(settingsPath).save(AppSettings(outputFolder: p.join(tmp.path, 'gone')));
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('(folder not found)'), findsOneWidget);
+    });
+
+    testWidgets('a corrupt settings file starts with the defaults', (tester) async {
+      File(settingsPath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"model": "art", oops');
+      await pumpApp(tester, settings: SettingsStore(settingsPath));
+      expect(selectedModel(tester), UpscaleModel.photo);
+      expect(chipOn(tester, 'Detail boost'), isTrue);
+    });
+
+    testWidgets('settings are locked while a run is in progress', (tester) async {
+      host.nextPick = [makePng('a.png', 64, 48)];
+      await pumpApp(tester, status: EngineStatus.fromDevices(gpu), settings: SettingsStore(settingsPath));
+      upscaler.gate = Completer<void>();
+      await tester.tap(find.text('Add images'));
+      await settle(tester);
+      await tester.tap(find.text('Make 4K'));
+      await settle(tester);
+
+      final settingsButton = find.widgetWithIcon(IconButton, Icons.settings_outlined);
+      expect(tester.widget<IconButton>(settingsButton).onPressed, isNull);
+      expect(tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Detail boost')).onSelected, isNull);
+      expect(
+        tester.widget<SegmentedButton<UpscaleModel>>(find.byType(SegmentedButton<UpscaleModel>)).onSelectionChanged,
+        isNull,
+      );
+
+      upscaler.gate!.complete();
+      await settle(tester);
+      expect(tester.widget<IconButton>(settingsButton).onPressed, isNotNull);
+    });
+
+    for (final size in const [Size(1100, 800), Size(800, 600)]) {
+      testWidgets('no overflow at ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+        final out = Directory(p.join(tmp.path, 'a folder with a rather long name', 'and another one inside it'))
+          ..createSync(recursive: true);
+        SettingsStore(settingsPath).save(AppSettings(outputFolder: out.path));
+        host.nextPick = [makePng('a.png', 64, 48), makePng('b.png', 64, 48)];
+        await pumpApp(tester, status: EngineStatus.fromDevices(gpu), settings: SettingsStore(settingsPath), size: size);
+        await tester.tap(find.text('Add images'));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+
+        // Mid-run app bar ("Making 4K · 1 of 2" and Cancel all).
+        upscaler.gate = Completer<void>();
+        await tester.tap(find.text('Make 4K'));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        upscaler.gate!.complete();
+        await settle(tester);
+
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
+        expect(find.text('Done'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

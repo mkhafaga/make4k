@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 abstract class NativeHost {
   Future<List<String>> pickImages();
   Future<List<String>> pickFolders();
+
+  /// Asks for one folder to save results in; null if cancelled.
+  Future<String?> pickOutputFolder();
   Stream<List<String>> get droppedFiles;
 
   /// Opens File Explorer with [path] selected.
@@ -34,12 +37,14 @@ class NativeBridge implements NativeHost {
   Stream<List<String>> get droppedFiles => _drops.stream;
 
   @override
-  Future<List<String>> pickImages() async =>
-      await _channel.invokeListMethod<String>('pickImages') ?? const [];
+  Future<List<String>> pickImages() async => await _channel.invokeListMethod<String>('pickImages') ?? const [];
 
   @override
-  Future<List<String>> pickFolders() async =>
-      await _channel.invokeListMethod<String>('pickFolders') ?? const [];
+  Future<List<String>> pickFolders() async => await _channel.invokeListMethod<String>('pickFolders') ?? const [];
+
+  @override
+  Future<String?> pickOutputFolder() async =>
+      (await _channel.invokeListMethod<String>('pickOutputFolder'))?.firstOrNull;
 
   @override
   Future<void> showInFolder(String path) => _channel.invokeMethod<bool>('showInFolder', path);
