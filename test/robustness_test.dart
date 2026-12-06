@@ -28,13 +28,31 @@ Uint8List heicBytes([String brand = 'heic']) => Uint8List.fromList([
   ...List.filled(100, 0),
 ]);
 
-/// A PNG whose header claims [w] x [h] (the pixel data is that of a 1x1 image).
-Uint8List pngClaiming(int w, int h) {
-  final png = img.encodePng(img.Image(width: 1, height: 1));
+/// A PNG whose header claims [w] x [h] (the pixel data is that of a 1x1 image),
+/// RGBA with 16 bits per channel when [deep].
+Uint8List pngClaiming(int w, int h, {bool deep = false}) {
+  final png = img.encodePng(
+    deep
+        ? img.Image(width: 1, height: 1, format: img.Format.uint16, numChannels: 4)
+        : img.Image(width: 1, height: 1, numChannels: 4),
+  );
   final b = ByteData.sublistView(png);
   b.setUint32(16, w);
   b.setUint32(20, h);
+  // A valid IHDR checksum, so the decoder reads the header it claims.
+  b.setUint32(29, _crc32(png.sublist(12, 29)));
   return png;
+}
+
+int _crc32(List<int> bytes) {
+  var crc = 0xFFFFFFFF;
+  for (final byte in bytes) {
+    crc ^= byte;
+    for (var k = 0; k < 8; k++) {
+      crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+    }
+  }
+  return crc ^ 0xFFFFFFFF;
 }
 
 void main() {
@@ -108,6 +126,23 @@ void main() {
       write('huge.png', pngClaiming(20000, 20000));
       expect(() => readImageSize(path('huge.png')), decodeError(startsWith('Too large')));
       expect(() => decodeUpright(path('huge.png'), path('o.png')), decodeError(startsWith('Too large')));
+    });
+
+    // Bug #68: under the pixel limit, but 16 bits per channel would need 2 GB.
+    test('a 16-bit image that would need too much memory is refused before decoding', () {
+      write('deep.png', pngClaiming(16000, 16000, deep: true));
+      expect(
+        () => decodeUpright(path('deep.png'), path('o.png')),
+        decodeError(allOf(startsWith('Too large'), contains('memory'))),
+      );
+    });
+
+    test('decoded size counts channels and bytes per sample', () {
+      img.DecodeInfo info(Uint8List png) => img.PngDecoder().startDecode(png)!;
+      expect(decodedBytes(info(pngClaiming(16000, 16000))), 16000 * 16000 * 4);
+      expect(decodedBytes(info(pngClaiming(16000, 16000, deep: true))), 16000 * 16000 * 8);
+      expect(decodedBytes(info(pngClaiming(16384, 16384))), lessThanOrEqualTo(maxDecodedBytes));
+      expect(decodedBytes(info(pngClaiming(16000, 16000, deep: true))), greaterThan(maxDecodedBytes));
     });
   });
 

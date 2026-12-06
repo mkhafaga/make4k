@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -93,14 +94,24 @@ void SavePng(IWICImagingFactory* wic, const Image& img, const std::wstring& path
 // 2x3 affine matrix: (x, y) -> (m[0]x + m[1]y + m[2], m[3]x + m[4]y + m[5]).
 using Affine = std::array<double, 6>;
 
-Affine Invert(const Affine& m) {
-  const double det = m[0] * m[4] - m[1] * m[3];
-  const double a = m[4] / det, b = -m[1] / det, c = -m[3] / det, d = m[0] / det;
-  return {a, b, -(a * m[2] + b * m[5]), c, d, -(c * m[2] + d * m[5])};
+// True when every entry is a finite number (no NaN or infinity).
+bool IsFinite(const Affine& m) {
+  return std::all_of(m.begin(), m.end(), [](double v) { return std::isfinite(v); });
 }
 
-// Least-squares similarity transform (rotation, uniform scale, shift) src -> dst.
-Affine Similarity(const std::array<std::array<double, 2>, 5>& src, const std::array<std::array<double, 2>, 5>& dst) {
+// The inverse of |m|, or nothing when |m| collapses the plane (bug #69).
+std::optional<Affine> Invert(const Affine& m) {
+  const double det = m[0] * m[4] - m[1] * m[3];
+  if (!std::isfinite(det) || std::abs(det) < 1e-12) return std::nullopt;
+  const double a = m[4] / det, b = -m[1] / det, c = -m[3] / det, d = m[0] / det;
+  const Affine inverse{a, b, -(a * m[2] + b * m[5]), c, d, -(c * m[2] + d * m[5])};
+  if (!IsFinite(inverse)) return std::nullopt;
+  return inverse;
+}
+
+// Least-squares similarity transform (rotation, uniform scale, shift) src -> dst,
+// or nothing when the src points coincide or aren't finite numbers (bug #69).
+std::optional<Affine> Similarity(const std::array<std::array<double, 2>, 5>& src, const std::array<std::array<double, 2>, 5>& dst) {
   double mx = 0, my = 0, ux = 0, uy = 0;
   for (int i = 0; i < 5; i++) {
     mx += src[i][0] / 5;
@@ -115,12 +126,16 @@ Affine Similarity(const std::array<std::array<double, 2>, 5>& src, const std::ar
     sxy += x * v - y * u;
     n += x * x + y * y;
   }
+  if (!std::isfinite(n) || n < 1e-6) return std::nullopt;
   const double a = sxx / n, b = sxy / n;
-  return {a, -b, ux - (a * mx - b * my), b, a, uy - (b * mx + a * my)};
+  const Affine m{a, -b, ux - (a * mx - b * my), b, a, uy - (b * mx + a * my)};
+  if (!IsFinite(m)) return std::nullopt;
+  return m;
 }
 
-// Bilinear sample; returns false outside the image.
+// Bilinear sample; returns false outside the image or for NaN coordinates.
 bool Sample(const Image& img, double x, double y, float out[3]) {
+  if (!std::isfinite(x) || !std::isfinite(y)) return false;
   if (x < 0 || y < 0 || x > img.w - 1 || y > img.h - 1) return false;
   const int x0 = static_cast<int>(x), y0 = static_cast<int>(y);
   const int x1 = std::min(x0 + 1, img.w - 1), y1 = std::min(y0 + 1, img.h - 1);
@@ -222,8 +237,10 @@ float Feather(double x, double y) {
 }
 
 void Restore(Ort::Session& gfpgan, const Image& original, Image& up, const Face& face) {
-  const Affine to_crop = Similarity(face.pts, kTemplate);  // original -> crop
-  const Affine from_crop = Invert(to_crop);
+  const std::optional<Affine> to_crop_or = Similarity(face.pts, kTemplate);  // original -> crop
+  const std::optional<Affine> from_crop_or = to_crop_or ? Invert(*to_crop_or) : std::nullopt;
+  if (!from_crop_or) return;  // degenerate landmarks: leave this face as upscaled
+  const Affine& from_crop = *from_crop_or;
 
   std::vector<float> input(3 * kCrop * kCrop);
   for (int y = 0; y < kCrop; y++) {
@@ -257,7 +274,9 @@ void Restore(Ort::Session& gfpgan, const Image& original, Image& up, const Face&
   const double sx = static_cast<double>(up.w) / original.w, sy = static_cast<double>(up.h) / original.h;
   const Affine crop_to_up{from_crop[0] * sx, from_crop[1] * sx, from_crop[2] * sx,
                           from_crop[3] * sy, from_crop[4] * sy, from_crop[5] * sy};
-  const Affine up_to_crop = Invert(crop_to_up);
+  const std::optional<Affine> up_to_crop_or = Invert(crop_to_up);
+  if (!up_to_crop_or) return;
+  const Affine& up_to_crop = *up_to_crop_or;
   double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
   for (double cx : {0.0, kCrop - 1.0}) {
     for (double cy : {0.0, kCrop - 1.0}) {
@@ -266,8 +285,10 @@ void Restore(Ort::Session& gfpgan, const Image& original, Image& up, const Face&
       x0 = std::min(x0, ux), x1 = std::max(x1, ux), y0 = std::min(y0, uy), y1 = std::max(y1, uy);
     }
   }
-  const int ix0 = std::max(0, static_cast<int>(x0)), iy0 = std::max(0, static_cast<int>(y0));
-  const int ix1 = std::min(up.w - 1, static_cast<int>(x1) + 1), iy1 = std::min(up.h - 1, static_cast<int>(y1) + 1);
+  // Clamp before converting: a double outside int's range can't be cast.
+  const auto clamp_to = [](double v, int hi) { return static_cast<int>(std::clamp(v, 0.0, static_cast<double>(hi))); };
+  const int ix0 = clamp_to(x0, up.w - 1), iy0 = clamp_to(y0, up.h - 1);
+  const int ix1 = clamp_to(x1 + 1, up.w - 1), iy1 = clamp_to(y1 + 1, up.h - 1);
   for (int y = iy0; y <= iy1; y++) {
     for (int x = ix0; x <= ix1; x++) {
       const double cx = up_to_crop[0] * x + up_to_crop[1] * y + up_to_crop[2];
@@ -300,9 +321,38 @@ int HighPerformanceAdapter() {
   return 0;
 }
 
+// Checks the geometry guards (bug #69) without models or images: landmarks
+// that coincide or aren't numbers give no transform, NaN never gets sampled.
+int SelfTest() {
+  int failures = 0;
+  const auto check = [&failures](bool ok, const wchar_t* what) {
+    if (!ok) {
+      std::fwprintf(stderr, L"self-test failed: %ls\n", what);
+      failures++;
+    }
+  };
+  check(Similarity(kTemplate, kTemplate).has_value(), L"normal landmarks give a transform");
+  std::array<std::array<double, 2>, 5> same{};
+  for (auto& pt : same) pt = {100.0, 100.0};
+  check(!Similarity(same, kTemplate).has_value(), L"coinciding landmarks are refused");
+  auto nan = kTemplate;
+  nan[2][0] = std::nan("");
+  check(!Similarity(nan, kTemplate).has_value(), L"NaN landmarks are refused");
+  check(!Invert(Affine{0, 0, 1, 0, 0, 1}).has_value(), L"a singular matrix has no inverse");
+  Image tiny;
+  tiny.w = tiny.h = 2;
+  tiny.rgb.assign(12, 0);
+  float px[3];
+  check(!Sample(tiny, std::nan(""), 0.5, px), L"NaN is not sampled");
+  check(Sample(tiny, 0.5, 0.5, px), L"inside the image is sampled");
+  if (failures == 0) std::fwprintf(stdout, L"self-test ok\n");
+  return failures == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+  if (argc == 2 && std::wstring(argv[1]) == L"--self-test") return SelfTest();
   if (argc < 4) {
     std::fwprintf(stderr, L"usage: make4k_faces.exe <original.png> <upscaled.png> <output.png> [--cpu]\n");
     return 2;
