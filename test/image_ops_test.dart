@@ -51,7 +51,26 @@ void main() {
             .having((e) => e.path, 'path', p.join(folder, 'out_4K.jpg')),
       ),
     );
-    expect(File(p.join(folder, 'out_4K.jpg.part')).existsSync(), isFalse);
+    expect(Directory(folder).existsSync(), isFalse, reason: 'nothing was created');
+  });
+
+  // Bug #90: the temporary file has an unguessable name and is created new,
+  // so a file already at the old fixed name "<result>.part" is never written
+  // to or deleted.
+  test('saveFinal4K never touches a file at <result>.part', () {
+    File(path('in.png')).writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
+    final victim = File(path('out_4K.jpg.part'))..writeAsStringSync('keep me');
+    saveFinal4K(path('in.png'), path('out_4K.jpg'), jpeg: true);
+    expect(victim.readAsStringSync(), 'keep me');
+    expect(File(path('out_4K.jpg')).lengthSync(), greaterThan(0));
+    final parts = Directory(tmp.path).listSync().where((f) => f.path.endsWith('.part') && f.path != victim.path);
+    expect(parts, isEmpty, reason: 'no temporary file left');
+  });
+
+  test('unpredictablePath gives a different name every time', () {
+    final names = {for (var i = 0; i < 50; i++) unpredictablePath(r'C:\x\a_4K.png', '.part')};
+    expect(names, hasLength(50));
+    expect(names.first, matches(RegExp(r'^C:\\x\\a_4K\.png\.[0-9a-f]{16}\.part$')));
   });
 
   test('decodeUpright reports transparency', () {

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/pipeline/image_ops.dart';
+import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:make4k/queue/failure_log.dart';
 import 'package:make4k/queue/image_header.dart';
 import 'package:path/path.dart' as p;
@@ -353,7 +354,8 @@ void main() {
         () => saveFinal4K(src(), dst, jpeg: true),
         throwsA(isA<SaveException>().having((e) => e.message, 'message', contains('read-only or protected'))),
       );
-      expect(File('$dst.part').existsSync(), isFalse);
+      Process.runSync('icacls', [locked.path, '/remove:d', user]); // to list it
+      expect(locked.listSync(), isEmpty, reason: 'no temporary file left');
     });
   });
 
@@ -370,7 +372,16 @@ void main() {
     test('a folder that no longer exists is not reserved', () {
       final r = reserveOutputPath(p.join(tmp.path, 'gone', 'a.png'), jpeg: false);
       expect((p.basename(r.path), r.reserved), ('a_4K.png', false));
+      expect(r.error?.osError?.errorCode, anyOf(2, 3), reason: 'the reason travels with it');
     });
+  });
+
+  // Bug #90: the write test uses an unguessable name and creates it new.
+  test('checkOutputFolder never touches an existing file and leaves nothing behind', () {
+    final victim = File(path('.make4k_write_test_$pid'))..writeAsStringSync('keep me');
+    checkOutputFolder(tmp.path);
+    expect(victim.readAsStringSync(), 'keep me');
+    expect(tmp.listSync().map((f) => p.basename(f.path)), ['.make4k_write_test_$pid']);
   });
 
   group('FailureLog', () {
