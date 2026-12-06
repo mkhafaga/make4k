@@ -146,7 +146,9 @@ const _lenientUtf8 = Utf8Codec(allowMalformed: true);
 
 /// Runs the bundled realesrgan-ncnn-vulkan executable.
 class EngineService {
-  EngineService({String? engineDir}) : engineDir = engineDir ?? defaultEngineDir();
+  // Absolute: the engine runs with its own folder as working directory, so a
+  // relative path would point somewhere else.
+  EngineService({String? engineDir}) : engineDir = p.absolute(engineDir ?? defaultEngineDir());
 
   /// The build copies the engine to `<app folder>/engine`.
   static String defaultEngineDir() =>
@@ -255,6 +257,62 @@ class EngineService {
       throw EngineException('AI engine failed (exit code $exitCode)', _tail(log.toString()));
     }
     onProgress?.call(1.0);
+  }
+
+  /// Face restoration helper and its files (S2.7), in `engine/faces`.
+  String get facesDir => p.join(engineDir, 'faces');
+  String get facesExePath => p.join(facesDir, 'make4k_faces.exe');
+
+  bool get facesInstalled =>
+      File(facesExePath).existsSync() &&
+      ['gfpgan_v1.4.onnx', 'yunet_2023mar.onnx', 'onnxruntime.dll', 'DirectML.dll']
+          .every((f) => File(p.join(facesDir, f)).existsSync());
+
+  /// Finds faces in [original], restores the small ones with GFPGAN and blends
+  /// them into [upscaled], writing a PNG to [output]. Returns how many faces
+  /// were restored. [cpu] skips the GPU (tests and machines without DirectX 12).
+  Future<int> restoreFaces({
+    required String original,
+    required String upscaled,
+    required String output,
+    bool cpu = false,
+    CancelToken? cancel,
+  }) async {
+    if (!facesInstalled) throw EngineException('Face restoration files not found in $facesDir');
+    if (cancel?.isCancelled ?? false) throw UpscaleCancelled();
+    output = p.absolute(output);
+    _deleteQuietly(output);
+    final process = await Process.start(
+      facesExePath,
+      [p.absolute(original), p.absolute(upscaled), output, if (cpu) '--cpu'],
+      workingDirectory: facesDir,
+    );
+    cancel?._onCancel = () => process.kill();
+    if (cancel?.isCancelled ?? false) process.kill();
+
+    final log = StringBuffer();
+    var restored = 0;
+    final done = Future.wait([
+      process.stdout.transform(_lenientUtf8.decoder).transform(const LineSplitter()).forEach((line) {
+        final m = RegExp(r'^restored (\d+)').firstMatch(line.trim());
+        if (m != null) restored = int.parse(m.group(1)!);
+        log.writeln(line);
+      }),
+      process.stderr.transform(_lenientUtf8.decoder).transform(const LineSplitter()).forEach(log.writeln),
+    ]);
+    final exitCode = await process.exitCode;
+    await done;
+    cancel?._onCancel = null;
+
+    if (cancel?.isCancelled ?? false) {
+      _deleteQuietly(output);
+      throw UpscaleCancelled();
+    }
+    if (exitCode != 0 || !File(output).existsSync()) {
+      _deleteQuietly(output);
+      throw EngineException('Face restoration failed (exit code $exitCode)', _tail(log.toString()));
+    }
+    return restored;
   }
 
   static void _deleteQuietly(String path) {

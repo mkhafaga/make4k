@@ -12,13 +12,15 @@ import 'queue/queue_view.dart';
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   final engine = EngineService();
-  runApp(Make4KApp(
-    engine: engine,
-    upscaler: UpscalePipeline(engine),
-    host: NativeBridge(),
-    queue: QueueController(),
-    initialPaths: args,
-  ));
+  runApp(
+    Make4KApp(
+      engine: engine,
+      upscaler: UpscalePipeline(engine),
+      host: NativeBridge(),
+      queue: QueueController(),
+      initialPaths: args,
+    ),
+  );
 }
 
 class Make4KApp extends StatelessWidget {
@@ -46,18 +48,8 @@ class Make4KApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
-      home: HomeScreen(
-        engine: engine,
-        upscaler: upscaler,
-        host: host,
-        queue: queue,
-        initialPaths: initialPaths,
-      ),
+      darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, brightness: Brightness.dark, useMaterial3: true),
+      home: HomeScreen(engine: engine, upscaler: upscaler, host: host, queue: queue, initialPaths: initialPaths),
     );
   }
 }
@@ -88,6 +80,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Sharpen the final 4K image (S2.5). Remembered across launches in S3.4.
   bool _detailBoost = true;
+
+  /// Restore small faces with GFPGAN (S2.7). Off by default.
+  bool _restoreFaces = false;
+  late final bool _facesAvailable = widget.engine.facesInstalled;
 
   /// AI model for the next run (S2.3/S2.6). Remembered across launches in S3.4.
   UpscaleModel _model = UpscaleModel.photo;
@@ -146,6 +142,7 @@ class _HomeScreenState extends State<HomeScreen> {
       model: _model,
       gpuId: gpu.id,
       detailBoost: _detailBoost,
+      restoreFaces: _restoreFaces && _facesAvailable,
     );
     if (!mounted) return;
     final parts = [
@@ -202,11 +199,7 @@ class _HomeScreenState extends State<HomeScreen> {
               label: const Text('Add folder'),
             ),
             const SizedBox(width: 4),
-            TextButton.icon(
-              onPressed: _pickImages,
-              icon: const Icon(Icons.add),
-              label: const Text('Add images'),
-            ),
+            TextButton.icon(onPressed: _pickImages, icon: const Icon(Icons.add), label: const Text('Add images')),
             const SizedBox(width: 4),
             if (running)
               OutlinedButton.icon(
@@ -215,11 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 label: const Text('Cancel all'),
               )
             else ...[
-              IconButton(
-                tooltip: 'Clear list',
-                onPressed: _queue.clear,
-                icon: const Icon(Icons.clear_all),
-              ),
+              IconButton(tooltip: 'Clear list', onPressed: _queue.clear, icon: const Icon(Icons.clear_all)),
               const SizedBox(width: 4),
               Tooltip(
                 message: ready ? 'Upscale every image in the list' : 'No compatible graphics card found',
@@ -242,58 +231,69 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: _queue.isEmpty
           ? DropZone(onAddImages: _pickImages, onAddFolders: _pickFolders)
-          : QueueList(
-              controller: _queue,
-              onShowInFolder: widget.host.showInFolder,
-              onOpen: widget.host.openFile,
-            ),
+          : QueueList(controller: _queue, onShowInFolder: widget.host.showInFolder, onOpen: widget.host.openFile),
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        // A Row, not Center: Center would grow to the full window height here
-        // and squeeze the list out of view.
-        child: Row(
+        // Controls on one line, engine status below. Not a Center: it would
+        // grow to the full window height here and squeeze the list out of view.
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            SegmentedButton<UpscaleModel>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: UpscaleModel.photo,
-                  label: Text('Photo'),
-                  icon: Icon(Icons.photo_camera_outlined),
-                  tooltip: 'Best for phone and chat photos: cleans up noise and compression',
+            Row(
+              children: [
+                SegmentedButton<UpscaleModel>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: UpscaleModel.photo,
+                      label: Text('Photo'),
+                      icon: Icon(Icons.photo_camera_outlined),
+                      tooltip: 'Best for phone and chat photos: cleans up noise and compression',
+                    ),
+                    ButtonSegment(
+                      value: UpscaleModel.natural,
+                      label: Text('Natural'),
+                      icon: Icon(Icons.landscape_outlined),
+                      tooltip: 'Best for good-quality photos: truer shapes and colours',
+                    ),
+                    ButtonSegment(
+                      value: UpscaleModel.art,
+                      label: Text('Art'),
+                      icon: Icon(Icons.brush_outlined),
+                      tooltip: 'Best for drawings, anime and illustrations',
+                    ),
+                  ],
+                  selected: {_model},
+                  onSelectionChanged: running ? null : (s) => setState(() => _model = s.single),
                 ),
-                ButtonSegment(
-                  value: UpscaleModel.natural,
-                  label: Text('Natural'),
-                  icon: Icon(Icons.landscape_outlined),
-                  tooltip: 'Best for good-quality photos: truer shapes and colours',
+                const Spacer(),
+                Tooltip(
+                  message: 'Sharpen fine detail in the 4K result',
+                  child: FilterChip(
+                    avatar: const Icon(Icons.auto_fix_high, size: 18),
+                    label: const Text('Detail boost'),
+                    selected: _detailBoost,
+                    onSelected: running ? null : (on) => setState(() => _detailBoost = on),
+                  ),
                 ),
-                ButtonSegment(
-                  value: UpscaleModel.art,
-                  label: Text('Art'),
-                  icon: Icon(Icons.brush_outlined),
-                  tooltip: 'Best for drawings, anime and illustrations',
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: _facesAvailable
+                      ? 'Rebuild small faces with a face-restoration AI (GFPGAN)'
+                      : 'Face restoration files are missing. Reinstall Make4K.',
+                  child: FilterChip(
+                    avatar: const Icon(Icons.face_retouching_natural, size: 18),
+                    label: const Text('Restore faces'),
+                    selected: _restoreFaces && _facesAvailable,
+                    onSelected: running || !_facesAvailable ? null : (on) => setState(() => _restoreFaces = on),
+                  ),
                 ),
               ],
-              selected: {_model},
-              onSelectionChanged: running ? null : (s) => setState(() => _model = s.single),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [Flexible(child: EngineStatusBanner(status: _status))],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Tooltip(
-              message: 'Sharpen fine detail in the 4K result',
-              child: FilterChip(
-                avatar: const Icon(Icons.auto_fix_high, size: 18),
-                label: const Text('Detail boost'),
-                selected: _detailBoost,
-                onSelected: running ? null : (on) => setState(() => _detailBoost = on),
-              ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [Flexible(child: EngineStatusBanner(status: _status))],
             ),
           ],
         ),

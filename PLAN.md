@@ -59,9 +59,10 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [x] T: Transparency handled by the app, not the engine (the engine's alpha path corrupts this model's output)
 
 **S2.7 Face restoration (v1.0, spike first).** As a user, faces in small photos come out sharp and natural.
-- [ ] T: Spike: find a face-restoration model with a commercial-friendly licence that runs on Vulkan/ncnn (or another GPU runtime we can bundle)
-- [ ] T: Detect faces, restore them, and blend them back into the 4K image
-- [ ] T: Face restoration on/off setting (default off until quality is proven)
+- [x] T: Spike: find a face-restoration model with a commercial-friendly licence that runs on Vulkan/ncnn (or another GPU runtime we can bundle)
+  (GFPGAN v1.4 + YuNet on ONNX Runtime/DirectML; GFPGAN's FFHQ training data is non-commercial, fine while Make4K is free)
+- [x] T: Detect faces, restore them, and blend them back into the 4K image
+- [x] T: Face restoration on/off setting (default off until quality is proven)
 
 ## E3. Desktop UI
 

@@ -152,6 +152,21 @@ Future<void> main() async {
     }, skip: skip, timeout: t);
   }
 
+  test('Restore faces restores the face in a small portrait', () async {
+    // Public-domain NASA portrait; the face engine lives in the built app.
+    final built = EngineService(engineDir: p.join('build', 'windows', 'x64', 'runner', 'Release', 'engine'));
+    if (!built.facesInstalled) {
+      markTestSkipped('app not built');
+      return;
+    }
+    final src = p.join(tmp.path, 'portrait.jpg');
+    File('test/fixtures/portrait_small.jpg').copySync(src);
+    final r = await UpscalePipeline(built).run(src, model: UpscaleModel.photo, gpuId: status.selected!.id, restoreFaces: true);
+    expect(r.faceError, isNull);
+    expect(r.facesRestored, 1);
+    expect(sizeOf(r.outputPath), (w: 3072, h: 3840));
+  }, skip: skip, timeout: t);
+
   test('cancel leaves no output', () async {
     final src = makeImage('stop.jpg', 1280, 720);
     final token = CancelToken();

@@ -119,12 +119,19 @@ String describeItem(QueueItem item) {
       final percent = '${(item.progress * 100).round()}%';
       return switch (item.stage) {
         UpscaleStage.upscaling => 'Upscaling with AI… $percent',
+        UpscaleStage.restoringFaces => 'Restoring faces…',
         UpscaleStage.saving => 'Saving the 4K image…',
         _ => 'Preparing…',
       };
     case QueueItemState.done:
       final r = item.result!;
-      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}';
+      final faces = switch (r.facesRestored) {
+        _ when r.faceError != null => ' · faces not restored (error)',
+        null || 0 => '',
+        1 => ' · 1 face restored',
+        final n => ' · $n faces restored',
+      };
+      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}$faces';
     case QueueItemState.failed:
       return item.error ?? 'Failed';
     case QueueItemState.cancelled:

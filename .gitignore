@@ -46,3 +46,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# ONNX Runtime headers/lib for building make4k_faces (tools/fetch_engine.ps1)
+/build_deps/

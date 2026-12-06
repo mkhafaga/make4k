@@ -204,6 +204,7 @@ class QueueController extends ChangeNotifier {
     required UpscaleModel model,
     required int gpuId,
     bool detailBoost = true,
+    bool restoreFaces = false,
   }) async {
     if (_running) return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
     for (final i in _items) {
@@ -248,6 +249,7 @@ class QueueController extends ChangeNotifier {
             gpuId: gpuId,
             cancel: token,
             detailBoost: detailBoost,
+            restoreFaces: restoreFaces,
             onProgress: (stage, value) {
               next
                 ..stage = stage

@@ -7,7 +7,7 @@ import '../engine/engine_service.dart';
 import 'image_ops.dart';
 import 'upscale_plan.dart';
 
-enum UpscaleStage { preparing, upscaling, saving, done }
+enum UpscaleStage { preparing, upscaling, restoringFaces, saving, done }
 
 typedef UpscaleProgress = void Function(UpscaleStage stage, double overall);
 
@@ -19,6 +19,8 @@ class UpscaleResult {
     required this.width,
     required this.height,
     required this.aiPasses,
+    this.facesRestored,
+    this.faceError,
   });
 
   final String outputPath;
@@ -27,6 +29,12 @@ class UpscaleResult {
   final int width;
   final int height;
   final int aiPasses;
+
+  /// Faces restored, or null when face restoration was off or didn't run.
+  final int? facesRestored;
+
+  /// Why face restoration failed; the image was saved without it.
+  final String? faceError;
 
   @override
   String toString() =>
@@ -42,6 +50,7 @@ abstract class Upscaler {
     UpscaleProgress? onProgress,
     CancelToken? cancel,
     bool detailBoost = true,
+    bool restoreFaces = false,
   });
 }
 
@@ -66,6 +75,7 @@ class UpscalePipeline implements Upscaler {
   // Share of the progress bar for each stage.
   static const _prepareShare = 0.05;
   static const _saveShare = 0.15;
+  static const _faceShare = 0.10;
 
   @override
   Future<UpscaleResult> run(
@@ -75,6 +85,7 @@ class UpscalePipeline implements Upscaler {
     UpscaleProgress? onProgress,
     CancelToken? cancel,
     bool detailBoost = true,
+    bool restoreFaces = false,
   }) async {
     void checkCancelled() {
       if (cancel?.isCancelled ?? false) throw UpscaleCancelled();
@@ -84,14 +95,19 @@ class UpscalePipeline implements Upscaler {
     final tmp = await Directory.systemTemp.createTemp('make4k_');
     try {
       onProgress?.call(UpscaleStage.preparing, 0);
-      var current = p.join(tmp.path, 'source.png');
+      final sourcePng = p.join(tmp.path, 'source.png');
+      var current = sourcePng;
       final alphaPng = p.join(tmp.path, 'alpha.png');
       final source = await _decodeUprightInIsolate(input, current, alphaPng);
       final longSide = source.width > source.height ? source.width : source.height;
       final passes = planAiPasses(longSide);
       var size = (width: source.width, height: source.height);
 
-      final aiShare = passes == 0 ? 0.0 : 1 - _prepareShare - _saveShare;
+      // Faces are restored only after an AI upscale: in images that are
+      // already 4K, faces have more detail than GFPGAN's 512 px crop.
+      final faces = restoreFaces && passes > 0;
+      final faceShare = faces ? _faceShare : 0.0;
+      final aiShare = passes == 0 ? 0.0 : 1 - _prepareShare - _saveShare - faceShare;
       for (var i = 0; i < passes; i++) {
         checkCancelled();
         if (size.width > maxAiInput || size.height > maxAiInput) {
@@ -116,8 +132,27 @@ class UpscalePipeline implements Upscaler {
         size = (width: size.width * 4, height: size.height * 4);
       }
 
+      int? facesRestored;
+      String? faceError;
+      if (faces) {
+        checkCancelled();
+        onProgress?.call(UpscaleStage.restoringFaces, _prepareShare + aiShare);
+        final out = p.join(tmp.path, 'faces.png');
+        try {
+          facesRestored = await engine.restoreFaces(
+            original: sourcePng,
+            upscaled: current,
+            output: out,
+            cancel: cancel,
+          );
+          current = out;
+        } on EngineException catch (e) {
+          faceError = e.message; // keep the upscale; report that faces were skipped
+        }
+      }
+
       checkCancelled();
-      onProgress?.call(UpscaleStage.saving, _prepareShare + aiShare);
+      onProgress?.call(UpscaleStage.saving, _prepareShare + aiShare + faceShare);
       final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha);
       final dest = uniqueOutputPath(input, jpeg: jpeg, exists: (f) => File(f).existsSync());
       final result = await _saveInIsolate(current, dest, jpeg, detailBoost, source.hasAlpha ? alphaPng : null);
@@ -130,6 +165,8 @@ class UpscalePipeline implements Upscaler {
         width: result.width,
         height: result.height,
         aiPasses: passes,
+        facesRestored: facesRestored,
+        faceError: faceError,
       );
     } finally {
       try {

@@ -19,17 +19,22 @@ jobs:
 
       - uses: actions/cache@v6
         with:
-          path: engine
+          path: |
+            engine
+            build_deps
           key: engine-${{ hashFiles('tools/fetch_engine.ps1', 'tools/convert_srvgg.py') }}
 
-      - name: Fetch Real-ESRGAN engine
+      - name: Fetch the AI engine and face models
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}  # the face model is a release asset of this repo
         run: ./tools/fetch_engine.ps1
 
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      # Build first: the face tests run the helper the build puts in build/.
       - run: flutter build windows --release
+      - run: flutter test
 
       - uses: actions/upload-artifact@v7
         with:

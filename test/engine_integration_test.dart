@@ -25,6 +25,20 @@ Future<void> main() async {
     expect(status.selected, isNotNull);
   }, skip: skip);
 
+  // #28: the engine runs inside its own folder, so a relative path must still work.
+  test('a relative engine folder works', () async {
+    final relative = EngineService(engineDir: 'engine');
+    expect(p.isAbsolute(relative.engineDir), isTrue);
+    final out = p.join(tmp.path, 'rel.png');
+    await relative.upscale(
+      input: 'test/fixtures/small.png',
+      output: out,
+      model: UpscaleModel.photo,
+      gpuId: status.selected!.id,
+    );
+    expect(File(out).existsSync(), isTrue);
+  }, skip: skip);
+
   for (final model in UpscaleModel.values) {
     test('upscales 4x with the ${model.name} model and reports progress', () async {
       final out = p.join(tmp.path, 'out_${model.name}.png');

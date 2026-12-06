@@ -52,6 +52,9 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
+# Face restoration helper (engine/faces/make4k_faces.exe).
+add_subdirectory("faces")
+
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.

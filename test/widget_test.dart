@@ -12,9 +12,13 @@ import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
 
 class _FakeEngine extends EngineService {
-  _FakeEngine(this.status) : super(engineDir: 'unused');
+  _FakeEngine(this.status, {this.faces = true}) : super(engineDir: 'unused');
 
   final EngineStatus status;
+  final bool faces;
+
+  @override
+  bool get facesInstalled => faces;
 
   @override
   Future<EngineStatus> probe() async => status;
@@ -47,6 +51,7 @@ class _FakeHost implements NativeHost {
 class _InstantUpscaler implements Upscaler {
   final boosts = <bool>[];
   final models = <UpscaleModel>[];
+  final faces = <bool>[];
 
   @override
   Future<UpscaleResult> run(
@@ -56,9 +61,11 @@ class _InstantUpscaler implements Upscaler {
     UpscaleProgress? onProgress,
     CancelToken? cancel,
     bool detailBoost = true,
+    bool restoreFaces = false,
   }) async {
     boosts.add(detailBoost);
     models.add(model);
+    faces.add(restoreFaces);
     onProgress?.call(UpscaleStage.upscaling, 0.5);
     return UpscaleResult(
       outputPath: p.join(p.dirname(inputPath), '${p.basenameWithoutExtension(inputPath)}_4K.png'),
@@ -67,6 +74,7 @@ class _InstantUpscaler implements Upscaler {
       width: 3840,
       height: 2880,
       aiPasses: 2,
+      facesRestored: restoreFaces ? 2 : null,
     );
   }
 }
@@ -89,14 +97,14 @@ void main() {
 
   late _InstantUpscaler upscaler;
 
-  Future<void> pumpApp(WidgetTester tester, {EngineStatus? status}) async {
+  Future<void> pumpApp(WidgetTester tester, {EngineStatus? status, bool faces = true}) async {
     upscaler = _InstantUpscaler();
     tester.view
       ..physicalSize = const Size(1100, 800)
       ..devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(Make4KApp(
-      engine: _FakeEngine(status ?? EngineStatus.missing()),
+      engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
       upscaler: upscaler,
       host: host,
       // Run file work inline: isolates don't advance under the test clock.
@@ -247,6 +255,40 @@ void main() {
     await settle(tester);
 
     expect(upscaler.models, [UpscaleModel.photo, UpscaleModel.natural, UpscaleModel.art]);
+  });
+
+  testWidgets('Restore faces is off by default and can be turned on', (tester) async {
+    host.nextPick = [makePng('a.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+
+    final chip = find.widgetWithText(FilterChip, 'Restore faces');
+    expect(tester.widget<FilterChip>(chip).selected, isFalse);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+    expect(find.text('Saved as a_4K.png · 3840 × 2880'), findsOneWidget);
+
+    await tester.tap(chip);
+    await tester.pump();
+    host.nextPick = [makePng('b.png', 64, 48)];
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    expect(upscaler.faces, [false, true]);
+    expect(find.text('Saved as b_4K.png · 3840 × 2880 · 2 faces restored'), findsOneWidget);
+  });
+
+  testWidgets('Restore faces is unavailable when its files are missing', (tester) async {
+    host.nextPick = [makePng('a.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu), faces: false);
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    final chip = tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Restore faces'));
+    expect(chip.onSelected, isNull);
+    expect(chip.selected, isFalse);
   });
 
   group('engine status', () {

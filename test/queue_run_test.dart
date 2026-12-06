@@ -25,6 +25,7 @@ class FakeUpscaler implements Upscaler {
     UpscaleProgress? onProgress,
     CancelToken? cancel,
     bool detailBoost = true,
+    bool restoreFaces = false,
   }) {
     final name = p.basename(inputPath);
     calls.add(name);
