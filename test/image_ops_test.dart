@@ -68,10 +68,22 @@ void main() {
     expect(File(path('a.png')).existsSync(), isFalse);
   });
 
-  test('resizeLongSide scales the longest side', () {
+  test('resizeTo scales down', () {
     File(path('big.png')).writeAsBytesSync(img.encodePng(img.Image(width: 3000, height: 1500)));
-    final dims = resizeLongSide(path('big.png'), path('small.png'), 1920);
+    final dims = resizeTo(path('big.png'), path('small.png'), 1920, 960);
     expect((dims.width, dims.height), (1920, 960));
+  });
+
+  test('resizeTo enlarges tiny images with exact colours', () {
+    final tiny = img.Image(width: 2, height: 1)
+      ..setPixelRgb(0, 0, 255, 0, 0)
+      ..setPixelRgb(1, 0, 0, 0, 255);
+    File(path('tiny.png')).writeAsBytesSync(img.encodePng(tiny));
+    resizeTo(path('tiny.png'), path('big.png'), 32, 16);
+    final out = img.decodePng(File(path('big.png')).readAsBytesSync())!;
+    expect((out.width, out.height), (32, 16));
+    expect(out.getPixel(15, 15), img.ColorRgb8(255, 0, 0));
+    expect(out.getPixel(16, 0), img.ColorRgb8(0, 0, 255));
   });
 
   test('saveFinal4K writes a 3840 px JPEG and leaves no .part file', () {

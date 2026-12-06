@@ -40,10 +40,10 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [x] T: Photo (`realesrgan-x4plus`) and Art/anime (`realesrgan-x4plus-anime`) options (done with S2.6's picker)
 
 **S2.4 Robustness (v1.0).** As a user, odd images don't crash the app.
-- [ ] T: Keep transparency for PNGs
-- [ ] T: Tile very large images to avoid GPU out-of-memory
-- [ ] T: Clear per-image error messages + log file
-- [ ] T: Unsupported formats (webp/heic) handled or reported
+- [x] T: Keep transparency for PNGs (done in bug #27; also 16-bit, greyscale+alpha and palette PNGs)
+- [x] T: Tile very large images to avoid GPU out-of-memory (engine input is capped at 1920 px and tiled automatically; a failed AI pass is retried once with 32 px tiles; images over 4K are scaled down while decoding, big JPEGs at reduced scale)
+- [x] T: Clear per-image error messages + log file (`%LOCALAPPDATA%\Make4K\logs\make4k.log`, rotated at 1 MB; "Show log" on failed images)
+- [x] T: Unsupported formats (webp/heic) handled or reported (WebP, CMYK JPEG, animated GIF/WebP as first frame with a note; HEIC/AVIF listed as "not supported yet")
 
 **S2.5 Detail boost (v1.0).** As a user, my 4K images look crisp, not soft or waxy.
 - [x] T: Light sharpening (unsharp mask) after the final resize, tuned on photos and art

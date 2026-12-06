@@ -6,6 +6,7 @@ import 'engine/engine_service.dart';
 import 'engine/engine_status_banner.dart';
 import 'pipeline/upscale_pipeline.dart';
 import 'platform/native_bridge.dart';
+import 'queue/failure_log.dart';
 import 'queue/queue_controller.dart';
 import 'queue/queue_view.dart';
 
@@ -17,7 +18,7 @@ void main(List<String> args) {
       engine: engine,
       upscaler: UpscalePipeline(engine),
       host: NativeBridge(),
-      queue: QueueController(),
+      queue: QueueController(log: FailureLog.standard()),
       initialPaths: args,
     ),
   );
@@ -231,7 +232,12 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: _queue.isEmpty
           ? DropZone(onAddImages: _pickImages, onAddFolders: _pickFolders)
-          : QueueList(controller: _queue, onShowInFolder: widget.host.showInFolder, onOpen: widget.host.openFile),
+          : QueueList(
+              controller: _queue,
+              onShowInFolder: widget.host.showInFolder,
+              onOpen: widget.host.openFile,
+              onShowLog: _queue.log == null ? null : () => widget.host.openFile(_queue.log!.path),
+            ),
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         // Controls on one line, engine status below. Not a Center: it would

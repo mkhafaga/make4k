@@ -8,6 +8,7 @@ import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/main.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:make4k/platform/native_bridge.dart';
+import 'package:make4k/queue/failure_log.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
 
@@ -53,6 +54,12 @@ class _InstantUpscaler implements Upscaler {
   final models = <UpscaleModel>[];
   final faces = <bool>[];
 
+  /// Errors to throw, by file name.
+  final failures = <String, Object>{};
+
+  /// Note to return, by file name.
+  final notes = <String, String>{};
+
   @override
   Future<UpscaleResult> run(
     String inputPath, {
@@ -67,6 +74,8 @@ class _InstantUpscaler implements Upscaler {
     models.add(model);
     faces.add(restoreFaces);
     onProgress?.call(UpscaleStage.upscaling, 0.5);
+    final failure = failures[p.basename(inputPath)];
+    if (failure != null) throw failure;
     return UpscaleResult(
       outputPath: p.join(p.dirname(inputPath), '${p.basenameWithoutExtension(inputPath)}_4K.png'),
       sourceWidth: 64,
@@ -75,6 +84,7 @@ class _InstantUpscaler implements Upscaler {
       height: 2880,
       aiPasses: 2,
       facesRestored: restoreFaces ? 2 : null,
+      note: notes[p.basename(inputPath)],
     );
   }
 }
@@ -97,19 +107,21 @@ void main() {
 
   late _InstantUpscaler upscaler;
 
-  Future<void> pumpApp(WidgetTester tester, {EngineStatus? status, bool faces = true}) async {
+  Future<void> pumpApp(WidgetTester tester, {EngineStatus? status, bool faces = true, FailureLog? log}) async {
     upscaler = _InstantUpscaler();
     tester.view
       ..physicalSize = const Size(1100, 800)
       ..devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(Make4KApp(
-      engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
-      upscaler: upscaler,
-      host: host,
-      // Run file work inline: isolates don't advance under the test clock.
-      queue: QueueController(background: <R>(work) async => work()),
-    ));
+    await tester.pumpWidget(
+      Make4KApp(
+        engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
+        upscaler: upscaler,
+        host: host,
+        // Run file work inline: isolates don't advance under the test clock.
+        queue: QueueController(background: <R>(work) async => work(), log: log),
+      ),
+    );
     await tester.pump();
   }
 
@@ -208,6 +220,25 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
+  testWidgets('failed images show their reason and offer the log; the rest still run', (tester) async {
+    final log = FailureLog(p.join(tmp.path, 'make4k.log'));
+    host.nextPick = [makePng('a.png', 64, 48), makePng('b.gif', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu), log: log);
+    upscaler.failures['a.png'] = EngineException('AI engine failed (exit code -1)', 'crash');
+    upscaler.notes['b.gif'] = 'first frame only (animated image, 3 frames)';
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    expect(find.text('AI engine failed (exit code -1)'), findsOneWidget);
+    expect(find.text('Saved as b_4K.png · 3840 × 2880 · first frame only (animated image, 3 frames)'), findsOneWidget);
+    expect(find.text('1 image saved as 4K · 1 failed'), findsOneWidget);
+    expect(find.byTooltip('Show log'), findsOneWidget, reason: 'only on the failed image');
+    await tester.tap(find.byTooltip('Show log'));
+    expect(host.opened.single, log.path);
+  });
+
   testWidgets('Detail boost is on by default and can be turned off', (tester) async {
     host.nextPick = [makePng('a.png', 64, 48)];
     await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
@@ -293,10 +324,13 @@ void main() {
 
   group('engine status', () {
     testWidgets('shows the dedicated GPU in use', (tester) async {
-      await pumpApp(tester, status: EngineStatus.fromDevices(const [
-        GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
-        GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
-      ]));
+      await pumpApp(
+        tester,
+        status: EngineStatus.fromDevices(const [
+          GpuDevice(0, 'AMD Radeon(TM) 890M Graphics'),
+          GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU'),
+        ]),
+      );
       expect(find.text('AI runs on NVIDIA GeForce RTX 4070 Laptop GPU'), findsOneWidget);
     });
 
