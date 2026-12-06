@@ -303,6 +303,28 @@ void main() {
       images.result.image.dispose();
     });
 
+    test('with Fill, a large original keeps the pixels its kept part is shown with', () async {
+      // An 800 x 800 original filled into 16:9: its middle 800 x 450 covers
+      // the whole 384 x 216 result, so it is decoded at 384 x 384 (not
+      // squeezed into 216 x 216 and then enlarged, which looked soft).
+      final big = p.join(tmp.path, 'square.png');
+      File(big).writeAsBytesSync(img.encodePng(img.Image(width: 800, height: 800)));
+      final small = p.join(tmp.path, 'square_4K.png');
+      File(small).writeAsBytesSync(img.encodePng(img.Image(width: 384, height: 216)));
+
+      final shape = planShape(800, 800, OutputShape.fill);
+      final images = await loadCompareImages(big, small, shape: shape);
+      expect((images.original.image.width, images.original.image.height), (384, 384));
+      images.original.image.dispose();
+      images.result.image.dispose();
+
+      // Without a shape (older results), as before: no larger than the result.
+      final plain = await loadCompareImages(big, small);
+      expect((plain.original.image.width, plain.original.image.height), (216, 216));
+      plain.original.image.dispose();
+      plain.result.image.dispose();
+    });
+
     test('a 32-bit BMP whose fourth byte is always 0 shows opaque, as the pipeline treats it', () async {
       final bmp = p.join(tmp.path, 'zero_alpha.bmp');
       final image = img.Image(width: 8, height: 8, numChannels: 4)..clear(img.ColorRgba8(200, 20, 30, 0));

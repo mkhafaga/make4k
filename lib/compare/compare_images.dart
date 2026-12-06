@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import '../pipeline/image_ops.dart';
+import '../pipeline/upscale_plan.dart';
 import '../queue/image_header.dart';
 
 /// A decoded image for the compare view, and the size of the file it came
@@ -28,10 +29,23 @@ Future<UprightPixels> _uprightInIsolate(String path, int? maxWidth, int? maxHeig
 /// Decodes both images once, at full resolution. The original is turned
 /// upright and, if it is bigger than the result, decoded at the result's size
 /// (it is only ever shown in the result's coordinate space).
-Future<CompareImages> loadCompareImages(String originalPath, String resultPath) async {
+///
+/// With an output [shape] (S2.2) the original is decoded at the size it is
+/// shown at instead: with Fill only its kept part covers the result, so the
+/// whole original needs more pixels than the result has, or its "before"
+/// side would look softer than the file really is.
+Future<CompareImages> loadCompareImages(String originalPath, String resultPath, {ShapePlan? shape}) async {
   final result = await loadShownImage(resultPath);
   try {
-    final original = await loadShownImage(originalPath, maxWidth: result.image.width, maxHeight: result.image.height);
+    var maxWidth = result.image.width, maxHeight = result.image.height;
+    if (shape != null) {
+      // Result pixels per planned pixel (1 unless the file differs), then the
+      // whole original at the scale its used part is shown at.
+      final rx = result.image.width / shape.width, ry = result.image.height / shape.height;
+      maxWidth = (shape.image.width * rx * shape.sourceWidth / shape.crop.width).ceil();
+      maxHeight = (shape.image.height * ry * shape.sourceHeight / shape.crop.height).ceil();
+    }
+    final original = await loadShownImage(originalPath, maxWidth: maxWidth, maxHeight: maxHeight);
     return (original: original, result: result);
   } on Object {
     result.image.dispose();

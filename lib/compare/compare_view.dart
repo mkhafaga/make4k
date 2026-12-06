@@ -105,7 +105,8 @@ class CompareViewState extends State<CompareView> {
       return;
     }
     try {
-      final images = await (widget.loader ?? loadCompareImages)(widget.originalPath, widget.resultPath);
+      final load = widget.loader ?? (String o, String r) => loadCompareImages(o, r, shape: widget.shape);
+      final images = await load(widget.originalPath, widget.resultPath);
       if (!mounted) {
         images.original.image.dispose();
         images.result.image.dispose();
