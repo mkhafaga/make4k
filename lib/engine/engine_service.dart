@@ -252,9 +252,16 @@ class EngineService {
       _deleteQuietly(output);
       throw UpscaleCancelled();
     }
-    if (exitCode != 0 || !File(output).existsSync()) {
+    if (exitCode != 0) {
       _deleteQuietly(output);
       throw EngineException('AI engine failed (exit code $exitCode)', _tail(log.toString()));
+    }
+    // The engine also exits with 0 when it can't write the result ("encode
+    // image failed"), leaving no file or an empty one.
+    if (!_hasContent(output)) {
+      _deleteQuietly(output);
+      throw EngineException(
+          'AI engine produced no image: ${_lastLine(log.toString()) ?? 'no output written'}', _tail(log.toString()));
     }
     onProgress?.call(1.0);
   }
@@ -308,9 +315,15 @@ class EngineService {
       _deleteQuietly(output);
       throw UpscaleCancelled();
     }
-    if (exitCode != 0 || !File(output).existsSync()) {
+    if (exitCode != 0) {
       _deleteQuietly(output);
       throw EngineException('Face restoration failed (exit code $exitCode)', _tail(log.toString()));
+    }
+    if (!_hasContent(output)) {
+      _deleteQuietly(output);
+      throw EngineException(
+          'Face restoration produced no image: ${_lastLine(log.toString()) ?? 'no output written'}',
+          _tail(log.toString()));
     }
     return restored;
   }
@@ -322,6 +335,21 @@ class EngineService {
     } on FileSystemException {
       // Best effort.
     }
+  }
+
+  /// True when [path] exists and is not empty.
+  static bool _hasContent(String path) {
+    try {
+      return File(path).lengthSync() > 0;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Last non-blank line of [text], or null if there is none.
+  static String? _lastLine(String text) {
+    final lines = text.split(RegExp(r'\r?\n')).map((l) => l.trim()).where((l) => l.isNotEmpty);
+    return lines.isEmpty ? null : lines.last;
   }
 
   static String _tail(String text, [int lines = 8]) {
