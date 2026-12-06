@@ -66,10 +66,12 @@ $DepsTreeSha256   = '782437E38160A8D1BC9070C547253D8C5CCF11C19C349CF1FD5801A6A67
 
 function Get-TreeHash([string]$Dir) {
     if (-not (Test-Path $Dir)) { return '' }
-    [string[]]$lines = Get-ChildItem $Dir -Recurse -File | ForEach-Object {
+    # -Force: hidden files count too (CMake installs them with the rest).
+    [string[]]$lines = Get-ChildItem $Dir -Recurse -File -Force | ForEach-Object {
         $rel = $_.FullName.Substring($Dir.TrimEnd('\', '/').Length + 1).Replace('\', '/')
         "$rel $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)"
     }
+    if (-not $lines) { return 'EMPTY' }
     # Ordinal order, the same in Windows PowerShell and PowerShell 7 (their culture sorts differ).
     [Array]::Sort([string[]]$lines, [StringComparer]::Ordinal)
     $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n") + "`n")
