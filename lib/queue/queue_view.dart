@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
+import '../pipeline/upscale_pipeline.dart';
 import '../pipeline/upscale_plan.dart';
 import 'queue_controller.dart';
 
@@ -65,9 +67,16 @@ class DropZone extends StatelessWidget {
 
 /// The queued images.
 class QueueList extends StatelessWidget {
-  const QueueList({super.key, required this.controller});
+  const QueueList({
+    super.key,
+    required this.controller,
+    required this.onShowInFolder,
+    required this.onOpen,
+  });
 
   final QueueController controller;
+  final void Function(String path) onShowInFolder;
+  final void Function(String path) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -76,16 +85,28 @@ class QueueList extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, i) => QueueTile(
-        key: ValueKey(items[i].path),
-        item: items[i],
-        onRemove: () => controller.remove(items[i]),
-      ),
+      itemBuilder: (context, i) {
+        final item = items[i];
+        return QueueTile(
+          key: ValueKey(item.path),
+          item: item,
+          onRemove: () => controller.remove(item),
+          onCancel: controller.cancelCurrent,
+          onShowInFolder: () => onShowInFolder(item.result!.outputPath),
+          onOpen: () => onOpen(item.result!.outputPath),
+        );
+      },
     );
   }
 }
 
-/// "1280 × 720 → 3840 × 2160 · 4× AI"
+String _plan(QueueItem item) {
+  final out = item.outputDims!;
+  return '${item.width} × ${item.height} → ${out.width} × ${out.height} · '
+      '${describePlan(item.aiPasses!)}';
+}
+
+/// One line about the image: its plan, progress, result or problem.
 String describeItem(QueueItem item) {
   switch (item.state) {
     case QueueItemState.reading:
@@ -93,25 +114,56 @@ String describeItem(QueueItem item) {
     case QueueItemState.unreadable:
       return item.error ?? "Can't read this image";
     case QueueItemState.ready:
-      final out = item.outputDims!;
-      return '${item.width} × ${item.height} → ${out.width} × ${out.height} · '
-          '${describePlan(item.aiPasses!)}';
+      return _plan(item);
+    case QueueItemState.working:
+      final percent = '${(item.progress * 100).round()}%';
+      return switch (item.stage) {
+        UpscaleStage.upscaling => 'Upscaling with AI… $percent',
+        UpscaleStage.saving => 'Saving the 4K image…',
+        _ => 'Preparing…',
+      };
+    case QueueItemState.done:
+      final r = item.result!;
+      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}';
+    case QueueItemState.failed:
+      return item.error ?? 'Failed';
+    case QueueItemState.cancelled:
+      return 'Cancelled · ${_plan(item)}';
   }
 }
 
 class QueueTile extends StatelessWidget {
-  const QueueTile({super.key, required this.item, required this.onRemove});
+  const QueueTile({
+    super.key,
+    required this.item,
+    required this.onRemove,
+    required this.onCancel,
+    required this.onShowInFolder,
+    required this.onOpen,
+  });
 
   final QueueItem item;
   final VoidCallback onRemove;
+  final VoidCallback onCancel;
+  final VoidCallback onShowInFolder;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final failed = item.state == QueueItemState.unreadable;
+    final state = item.state;
+    final isError = state == QueueItemState.unreadable || state == QueueItemState.failed;
+    final working = state == QueueItemState.working;
+
+    final Widget? badge = switch (state) {
+      QueueItemState.done => Icon(Icons.check_circle, color: scheme.primary, size: 20),
+      QueueItemState.failed || QueueItemState.unreadable => Icon(Icons.error, color: scheme.error, size: 20),
+      _ => null,
+    };
+
     return Material(
-      color: scheme.surfaceContainerLow,
+      color: working ? scheme.secondaryContainer.withValues(alpha: 0.5) : scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.all(8),
@@ -123,28 +175,47 @@ class QueueTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.name, style: theme.textTheme.titleSmall, overflow: TextOverflow.ellipsis),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(item.name, style: theme.textTheme.titleSmall, overflow: TextOverflow.ellipsis),
+                      ),
+                      if (badge != null) ...[const SizedBox(width: 8), badge],
+                    ],
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     describeItem(item),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: failed ? scheme.error : scheme.onSurfaceVariant,
+                      color: isError ? scheme.error : scheme.onSurfaceVariant,
                     ),
                   ),
+                  if (working) ...[
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: item.progress,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ],
                 ],
               ),
             ),
-            IconButton(
-              tooltip: 'Remove',
-              onPressed: onRemove,
-              icon: const Icon(Icons.close),
-            ),
+            const SizedBox(width: 8),
+            if (working)
+              IconButton(tooltip: 'Cancel this image', onPressed: onCancel, icon: const Icon(Icons.stop_circle_outlined))
+            else if (state == QueueItemState.done) ...[
+              IconButton(tooltip: 'Open', onPressed: onOpen, icon: const Icon(Icons.open_in_new)),
+              IconButton(tooltip: 'Show in folder', onPressed: onShowInFolder, icon: const Icon(Icons.folder_open)),
+              IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
+            ] else
+              IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
           ],
         ),
       ),
     );
   }
 }
+
 
 class _Thumbnail extends StatelessWidget {
   const _Thumbnail({required this.path});

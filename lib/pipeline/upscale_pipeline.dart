@@ -34,7 +34,17 @@ class UpscaleResult {
 }
 
 /// Turns one image into a 4K image saved next to the original.
-class UpscalePipeline {
+abstract class Upscaler {
+  Future<UpscaleResult> run(
+    String inputPath, {
+    required UpscaleModel model,
+    required int gpuId,
+    UpscaleProgress? onProgress,
+    CancelToken? cancel,
+  });
+}
+
+class UpscalePipeline implements Upscaler {
   UpscalePipeline(this.engine);
 
   final EngineService engine;
@@ -43,6 +53,7 @@ class UpscalePipeline {
   static const _prepareShare = 0.05;
   static const _saveShare = 0.15;
 
+  @override
   Future<UpscaleResult> run(
     String inputPath, {
     required UpscaleModel model,

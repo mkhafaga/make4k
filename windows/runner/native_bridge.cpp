@@ -2,10 +2,12 @@
 
 #include <flutter/standard_method_codec.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "utils.h"
@@ -67,6 +69,44 @@ EncodableList ShowOpenDialog(HWND owner, bool folders) {
   return paths;
 }
 
+// Opens a File Explorer window with |path| selected. Talks to the running
+// Explorer, so no new process is started from the app.
+bool ShowInFolder(const std::wstring& path) {
+  PIDLIST_ABSOLUTE pidl = nullptr;
+  if (FAILED(SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr))) {
+    return false;
+  }
+  const HRESULT hr = SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
+  CoTaskMemFree(pidl);
+  return SUCCEEDED(hr);
+}
+
+// Opens |path| with its default app. Started outside the app's job object
+// (see main.cpp) so the viewer stays open when Make4K closes.
+bool OpenWithDefaultApp(const std::wstring& path) {
+  std::wstring command = L"explorer.exe \"" + path + L"\"";
+  STARTUPINFOW startup{sizeof(startup)};
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
+                      CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr, &startup,
+                      &process)) {
+    return false;
+  }
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return true;
+}
+
+std::wstring Utf16FromUtf8(const std::string& utf8) {
+  if (utf8.empty()) return std::wstring();
+  const int length = MultiByteToWideChar(CP_UTF8, 0, utf8.data(),
+                                         static_cast<int>(utf8.size()), nullptr, 0);
+  std::wstring out(length, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                      out.data(), length);
+  return out;
+}
+
 }  // namespace
 
 NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window)
@@ -81,6 +121,16 @@ NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window)
         if (method == "pickImages" || method == "pickFolders") {
           result->Success(
               EncodableValue(ShowOpenDialog(window_, method == "pickFolders")));
+        } else if (method == "showInFolder" || method == "openFile") {
+          const auto* path = std::get_if<std::string>(call.arguments());
+          if (!path) {
+            result->Error("bad_args", "Expected a file path");
+            return;
+          }
+          const std::wstring wide = Utf16FromUtf8(*path);
+          const bool ok = method == "showInFolder" ? ShowInFolder(wide)
+                                                   : OpenWithDefaultApp(wide);
+          result->Success(EncodableValue(ok));
         } else {
           result->NotImplemented();
         }

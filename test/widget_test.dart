@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/main.dart';
+import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:make4k/platform/native_bridge.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
@@ -31,6 +32,37 @@ class _FakeHost implements NativeHost {
 
   @override
   Stream<List<String>> get droppedFiles => drops.stream;
+
+  final shown = <String>[];
+  final opened = <String>[];
+
+  @override
+  Future<void> showInFolder(String path) async => shown.add(path);
+
+  @override
+  Future<void> openFile(String path) async => opened.add(path);
+}
+
+/// Finishes every image at once.
+class _InstantUpscaler implements Upscaler {
+  @override
+  Future<UpscaleResult> run(
+    String inputPath, {
+    required UpscaleModel model,
+    required int gpuId,
+    UpscaleProgress? onProgress,
+    CancelToken? cancel,
+  }) async {
+    onProgress?.call(UpscaleStage.upscaling, 0.5);
+    return UpscaleResult(
+      outputPath: p.join(p.dirname(inputPath), '${p.basenameWithoutExtension(inputPath)}_4K.png'),
+      sourceWidth: 64,
+      sourceHeight: 48,
+      width: 3840,
+      height: 2880,
+      aiPasses: 2,
+    );
+  }
 }
 
 void main() {
@@ -56,6 +88,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(Make4KApp(
       engine: _FakeEngine(status ?? EngineStatus.missing()),
+      upscaler: _InstantUpscaler(),
       host: host,
       // Run file work inline: isolates don't advance under the test clock.
       queue: QueueController(background: <R>(work) async => work()),
@@ -118,6 +151,44 @@ void main() {
     await tester.tap(find.byTooltip('Clear list'));
     await tester.pump();
     expect(find.text('Drop images or folders here'), findsOneWidget);
+  });
+
+  const gpu = [GpuDevice(1, 'NVIDIA GeForce RTX 4070 Laptop GPU')];
+
+  testWidgets('Make 4K is disabled without a GPU', (tester) async {
+    host.nextPick = [makePng('a.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(const []));
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    final button = tester.widget<ButtonStyleButton>(
+      find.ancestor(of: find.text('Make 4K'), matching: find.bySubtype<ButtonStyleButton>()),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('Make 4K processes the list and offers the results', (tester) async {
+    host.nextPick = [makePng('a.png', 64, 48), makePng('b.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    expect(find.text('Saved as a_4K.png · 3840 × 2880'), findsOneWidget);
+    expect(find.text('Saved as b_4K.png · 3840 × 2880'), findsOneWidget);
+    expect(find.text('2 images saved as 4K'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Show in folder').first);
+    await tester.tap(find.byTooltip('Open').last);
+    expect(host.shown.single, endsWith('a_4K.png'));
+    expect(host.opened.single, endsWith('b_4K.png'));
+
+    // Nothing left to do: the button is disabled until new images are added.
+    final button = tester.widget<ButtonStyleButton>(
+      find.ancestor(of: find.text('Make 4K'), matching: find.bySubtype<ButtonStyleButton>()),
+    );
+    expect(button.onPressed, isNull);
   });
 
   group('engine status', () {

@@ -13,6 +13,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
+  // Put the app in a job object that ends its child processes when the app
+  // exits, so an AI engine run never keeps going after Make4K is closed.
+  // Processes that must outlive the app (opening a result in its default
+  // viewer) break away from the job; see native_bridge.cpp.
+  if (HANDLE job = ::CreateJobObjectW(nullptr, nullptr)) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    if (!::SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+                                   &limits, sizeof(limits)) ||
+        !::AssignProcessToJobObject(::GetCurrentProcess(), job)) {
+      ::CloseHandle(job);
+    }
+    // Otherwise the handle stays open on purpose: Windows closes it when the
+    // app exits, which ends the job's processes.
+  }
+
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

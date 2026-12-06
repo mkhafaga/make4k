@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
+import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
 
 Future<void> main() async {
@@ -91,6 +92,16 @@ Future<void> main() async {
     final second = await run(src);
     expect(p.basename(first.outputPath), 'again_4K.jpg');
     expect(p.basename(second.outputPath), 'again_4K (2).jpg');
+  }, skip: skip, timeout: t);
+
+  test('a queue run makes every image 4K with the real engine', () async {
+    final q = QueueController();
+    await q.addPaths([makeImage('q1.png', 64, 48), makeImage('q2.jpg', 1280, 720)]);
+    final summary = await q.start(pipeline, model: UpscaleModel.photo, gpuId: status.selected!.id);
+    expect((summary.done, summary.failed, summary.cancelled), (2, 0, 0));
+    expect(q.items.map((i) => i.state), everyElement(QueueItemState.done));
+    expect(q.items.map((i) => p.basename(i.result!.outputPath)), ['q1_4K.png', 'q2_4K.jpg']);
+    expect(sizeOf(q.items.last.result!.outputPath), (w: 3840, h: 2160));
   }, skip: skip, timeout: t);
 
   test('cancel leaves no output', () async {

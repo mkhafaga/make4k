@@ -2,12 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-/// What the app needs from the operating system: the open dialog and files
-/// dropped onto the window.
+/// What the app needs from the operating system: the open dialog, files
+/// dropped onto the window, and showing or opening results.
 abstract class NativeHost {
   Future<List<String>> pickImages();
   Future<List<String>> pickFolders();
   Stream<List<String>> get droppedFiles;
+
+  /// Opens File Explorer with [path] selected.
+  Future<void> showInFolder(String path);
+
+  /// Opens [path] with its default app.
+  Future<void> openFile(String path);
 }
 
 /// Talks to the Windows runner (windows/runner/native_bridge.cpp). Written
@@ -34,4 +40,10 @@ class NativeBridge implements NativeHost {
   @override
   Future<List<String>> pickFolders() async =>
       await _channel.invokeListMethod<String>('pickFolders') ?? const [];
+
+  @override
+  Future<void> showInFolder(String path) => _channel.invokeMethod<bool>('showInFolder', path);
+
+  @override
+  Future<void> openFile(String path) => _channel.invokeMethod<bool>('openFile', path);
 }

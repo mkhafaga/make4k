@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 import 'dart:isolate';
@@ -5,12 +6,30 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../engine/engine_service.dart';
+import '../pipeline/image_ops.dart' show ImageDecodeException;
+import '../pipeline/upscale_pipeline.dart';
 import '../pipeline/upscale_plan.dart';
 import 'image_header.dart';
 
-enum QueueItemState { reading, ready, unreadable }
+enum QueueItemState {
+  /// Size still being read.
+  reading,
 
-/// One image waiting to be made 4K.
+  /// Waiting to be made 4K.
+  ready,
+
+  /// Being made 4K right now.
+  working,
+  done,
+  failed,
+  cancelled,
+
+  /// Not an image we can read; never processed.
+  unreadable,
+}
+
+/// One image in the list.
 class QueueItem {
   QueueItem(this.path);
 
@@ -19,6 +38,15 @@ class QueueItem {
   int? width;
   int? height;
   String? error;
+
+  /// While working: the current step and this image's progress (0..1).
+  UpscaleStage? stage;
+  double progress = 0;
+
+  /// When done: where the 4K image was saved.
+  UpscaleResult? result;
+
+  CancelToken? _cancel;
 
   String get name => p.basename(path);
 
@@ -31,18 +59,36 @@ class QueueItem {
     final w = width, h = height;
     return w == null || h == null ? null : outputSize(w, h);
   }
+
+  /// Will be included when "Make 4K" is pressed.
+  bool get isPending =>
+      state == QueueItemState.ready ||
+      state == QueueItemState.failed ||
+      state == QueueItemState.cancelled;
 }
 
 /// Result of adding paths: how many images were queued and how many dropped
 /// files were skipped (not images, or already queued).
 typedef AddResult = ({int added, int notImages, int duplicates});
 
+/// Outcome of one "Make 4K" run.
+typedef RunSummary = ({int done, int failed, int cancelled, String? lastOutput});
+
 /// Runs file work off the UI thread.
 typedef BackgroundRunner = Future<R> Function<R>(R Function() work);
 
 Future<R> _runInIsolate<R>(R Function() work) => Isolate.run(work);
 
-/// The list of images to process.
+/// Short, user-facing reason an image failed.
+String describeFailure(Object error) => switch (error) {
+      ImageDecodeException() => "Can't read this image (unsupported or damaged file)",
+      EngineException(:final message) => message,
+      FileSystemException(:final osError, :final message) =>
+        "Couldn't save the 4K image: ${osError?.message.trim() ?? message}",
+      _ => error.toString(),
+    };
+
+/// The list of images, and running "Make 4K" over it one image at a time.
 class QueueController extends ChangeNotifier {
   /// [background] runs folder listing and size reading; tests can run it inline.
   QueueController({BackgroundRunner? background}) : _background = background ?? _runInIsolate;
@@ -53,10 +99,31 @@ class QueueController extends ChangeNotifier {
   UnmodifiableListView<QueueItem> get items => UnmodifiableListView(_items);
   bool get isEmpty => _items.isEmpty;
 
+  // ---- run state ----
+  bool _running = false;
+  bool _stopRequested = false;
+  QueueItem? _current;
+  int _runTotal = 0;
+  int _runFinished = 0;
+
+  bool get isRunning => _running;
+  QueueItem? get current => _current;
+
+  /// Images in this run, and how many are finished (done, failed or cancelled).
+  int get runTotal => _runTotal;
+  int get runFinished => _runFinished;
+
+  /// Progress of the whole run (0..1).
+  double get overallProgress =>
+      _runTotal == 0 ? 0 : ((_runFinished + (_current?.progress ?? 0)) / _runTotal).clamp(0.0, 1.0);
+
+  bool get hasPending => _items.any((i) => i.isPending || i.state == QueueItemState.reading);
+
   static String _key(String path) => p.normalize(p.absolute(path)).toLowerCase();
 
   /// Adds image files and every image inside the given folders (recursively),
-  /// then reads each image's size in the background.
+  /// then reads each image's size in the background. Images added during a
+  /// run are included in it.
   Future<AddResult> addPaths(Iterable<String> paths) async {
     final known = {for (final i in _items) _key(i.path)};
     final added = <QueueItem>[];
@@ -83,6 +150,7 @@ class QueueController extends ChangeNotifier {
 
     if (added.isNotEmpty) {
       _items.addAll(added);
+      if (_running) _runTotal += added.length;
       notifyListeners();
       for (final item in added) {
         await _readSize(item);
@@ -103,17 +171,116 @@ class QueueController extends ChangeNotifier {
       item
         ..state = QueueItemState.unreadable
         ..error = "Can't read this image (unsupported or damaged file)";
+      if (_running) _runTotal--; // won't be processed
     }
     if (_items.contains(item)) notifyListeners();
   }
 
+  /// Removes an image from the list. The image being processed can't be
+  /// removed; cancel it instead.
   void remove(QueueItem item) {
+    if (item == _current) return;
+    if (_running && (item.isPending || item.state == QueueItemState.reading)) _runTotal--;
     if (_items.remove(item)) notifyListeners();
   }
 
+  /// Empties the list (not while a run is in progress).
   void clear() {
-    if (_items.isEmpty) return;
+    if (_items.isEmpty || _running) return;
     _items.clear();
+    notifyListeners();
+  }
+
+  /// Makes every pending image 4K, one at a time. Failed and cancelled images
+  /// from an earlier run are retried.
+  Future<RunSummary> start(Upscaler upscaler, {required UpscaleModel model, required int gpuId}) async {
+    if (_running) return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
+    for (final i in _items) {
+      if (i.state == QueueItemState.failed || i.state == QueueItemState.cancelled) {
+        i
+          ..state = QueueItemState.ready
+          ..error = null;
+      }
+    }
+    _running = true;
+    _stopRequested = false;
+    _runFinished = 0;
+    _runTotal = _items.where((i) => i.isPending || i.state == QueueItemState.reading).length;
+    notifyListeners();
+
+    var done = 0, failed = 0, cancelled = 0;
+    String? lastOutput;
+    try {
+      while (!_stopRequested) {
+        final next = _items.where((i) => i.state == QueueItemState.ready).firstOrNull;
+        if (next == null) {
+          // Images still having their size read join as soon as they're ready.
+          if (_items.any((i) => i.state == QueueItemState.reading)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            continue;
+          }
+          break;
+        }
+
+        final token = CancelToken();
+        _current = next
+          ..state = QueueItemState.working
+          ..stage = UpscaleStage.preparing
+          ..progress = 0
+          .._cancel = token;
+        notifyListeners();
+
+        try {
+          final result = await upscaler.run(
+            next.path,
+            model: model,
+            gpuId: gpuId,
+            cancel: token,
+            onProgress: (stage, value) {
+              next
+                ..stage = stage
+                ..progress = value;
+              notifyListeners();
+            },
+          );
+          next
+            ..result = result
+            ..state = QueueItemState.done
+            ..progress = 1;
+          lastOutput = result.outputPath;
+          done++;
+        } on UpscaleCancelled {
+          next.state = QueueItemState.cancelled;
+          cancelled++;
+        } on Object catch (e) {
+          next
+            ..state = QueueItemState.failed
+            ..error = describeFailure(e);
+          failed++;
+        }
+        next
+          ..stage = null
+          .._cancel = null;
+        _current = null;
+        _runFinished++;
+        notifyListeners();
+      }
+    } finally {
+      _running = false;
+      _current = null;
+      notifyListeners();
+    }
+    return (done: done, failed: failed, cancelled: cancelled, lastOutput: lastOutput);
+  }
+
+  /// Stops the image being processed; the run continues with the next one.
+  void cancelCurrent() => _current?._cancel?.cancel();
+
+  /// Stops the run. Images not reached yet stay in the list, ready.
+  void cancelAll() {
+    if (!_running) return;
+    _stopRequested = true;
+    cancelCurrent();
     notifyListeners();
   }
 }
