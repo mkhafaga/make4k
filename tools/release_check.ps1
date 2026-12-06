@@ -9,7 +9,10 @@
     -DistDir   checks Make4K-<version>-setup.exe and Make4K-<version>-portable.zip exist there and writes
                SHA256SUMS.txt next to them;
     -NotesFile writes the install note that goes above GitHub's generated release notes.
-  In GitHub Actions it also writes version, tag and prerelease (true/false) to $GITHUB_OUTPUT.
+  For a pre-release tag (v1.2.3-beta.1) the release version is 1.2.3-beta.1: the packaged files are renamed to
+  Make4K-1.2.3-beta.1-*, so they can't be mistaken for the final 1.2.3 release, and the note names them.
+  In GitHub Actions it also writes version (the release version), tag and prerelease (true/false) to
+  $GITHUB_OUTPUT.
 
 .EXAMPLE
   pwsh -File tools/release_check.ps1 -Tag v1.0.0
@@ -51,11 +54,18 @@ if ($Tag) {
   $prerelease = [bool]$Matches[2]
   Write-Host "Tag $Tag matches pubspec ($(if ($prerelease) { 'pre-release' } else { 'release' }))"
 }
+# The version the release and its files are named after: the tag's, with any pre-release suffix.
+$release = if ($Tag) { $Tag.Substring(1) } else { $version }
 
 if ($DistDir) {
-  $files = "Make4K-$version-setup.exe", "Make4K-$version-portable.zip"
-  $sums = foreach ($name in $files) {
+  $sums = foreach ($kind in 'setup.exe', 'portable.zip') {
+    $name = "Make4K-$release-$kind"
     $path = Join-Path $DistDir $name
+    # tools/package.ps1 names the files after the pubspec version; a pre-release renames them.
+    $packaged = Join-Path $DistDir "Make4K-$version-$kind"
+    if ($release -ne $version -and -not (Test-Path $path) -and (Test-Path $packaged)) {
+      Move-Item $packaged $path
+    }
     if (-not (Test-Path $path)) { throw "Missing $path (run tools/package.ps1 first)" }
     # sha256sum format: "<hash>  <name>", so `sha256sum -c SHA256SUMS.txt` works.
     '{0}  {1}' -f (Get-FileHash $path -Algorithm SHA256).Hash.ToLower(), $name
@@ -69,10 +79,10 @@ if ($NotesFile) {
   $notes = @"
 ## Install
 
-Make4K $version for 64-bit Windows 10 or 11. Download one of:
+Make4K $release for 64-bit Windows 10 or 11. Download one of:
 
-- **Make4K-$version-setup.exe**: installs for your user only (no admin rights needed) and upgrades an older install.
-- **Make4K-$version-portable.zip**: unzip anywhere and run ``make4k.exe``.
+- **Make4K-$release-setup.exe**: installs for your user only (no admin rights needed) and upgrades an older install.
+- **Make4K-$release-portable.zip**: unzip anywhere and run ``make4k.exe``.
 
 The downloads are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC" the first time:
 click **More info**, then **Run anyway**. ``SHA256SUMS.txt`` lists the files' checksums.
@@ -84,7 +94,7 @@ click **More info**, then **Run anyway**. ``SHA256SUMS.txt`` lists the files' ch
 
 if ($env:GITHUB_OUTPUT) {
   Add-Content -Path $env:GITHUB_OUTPUT -Value @(
-    "version=$version",
+    "version=$release",
     "tag=$Tag",
     "prerelease=$($prerelease.ToString().ToLower())"
   )
