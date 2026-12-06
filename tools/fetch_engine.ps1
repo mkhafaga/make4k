@@ -58,11 +58,35 @@ $root   = Split-Path -Parent $PSScriptRoot
 $engine = Join-Path $root 'engine'
 $deps   = Join-Path $root 'build_deps/onnxruntime'
 
-$complete = -not ($Keep | Where-Object { -not (Test-Path (Join-Path $engine $_)) }) -and
-            (Test-Path (Join-Path $deps 'include/onnxruntime_cxx_api.h'))
-if (-not $Force -and $complete) {
-    Write-Host "Engine already present in $engine"
-    exit 0
+# SHA256 over every file the fetch produces ("<relative path> <file SHA256>" lines, sorted), so files that are
+# already there (a CI cache, an earlier run) are used only if they are exactly what a verified fetch gives
+# (bug #72). Update these when a download or tools/convert_srvgg.py changes: the script prints the new values.
+$EngineTreeSha256 = '7EDC03ECB6BE9BAA4F9B15BCC75CD1F6409232FE49D73EE348F32762E0C6C4B4'
+$DepsTreeSha256   = '782437E38160A8D1BC9070C547253D8C5CCF11C19C349CF1FD5801A6A677E118'
+
+function Get-TreeHash([string]$Dir) {
+    if (-not (Test-Path $Dir)) { return '' }
+    [string[]]$lines = Get-ChildItem $Dir -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($Dir.TrimEnd('\', '/').Length + 1).Replace('\', '/')
+        "$rel $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)"
+    }
+    # Ordinal order, the same in Windows PowerShell and PowerShell 7 (their culture sorts differ).
+    [Array]::Sort([string[]]$lines, [StringComparer]::Ordinal)
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n") + "`n")
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') } finally { $sha.Dispose() }
+}
+
+function Test-Engine {
+    (Get-TreeHash $engine) -eq $EngineTreeSha256 -and (Get-TreeHash $deps) -eq $DepsTreeSha256
+}
+
+if (-not $Force -and (Test-Path $engine)) {
+    if (Test-Engine) {
+        Write-Host "Engine already present in $engine (verified)"
+        exit 0
+    }
+    Write-Host "The files in $engine or $deps don't match the pinned hashes: fetching them again"
 }
 
 function Get-Verified([hashtable]$Item, [string]$OutFile) {
@@ -142,6 +166,10 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $deps 'lib') | Out-Null
     Copy-Item (Join-Path $tmp 'ort/build/native/include') (Join-Path $deps 'include') -Recurse
     Copy-Item (Join-Path $tmp 'ort/runtimes/win-x64/native/onnxruntime.lib') (Join-Path $deps 'lib')
+    if (-not (Test-Engine)) {
+        throw "The fetched files don't match the pinned tree hashes: engine $(Get-TreeHash $engine), " +
+            "build_deps $(Get-TreeHash $deps). If a download or the converter changed on purpose, pin these values."
+    }
     Write-Host "Engine ready in $engine"
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
