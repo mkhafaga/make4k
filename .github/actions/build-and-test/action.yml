@@ -1,0 +1,37 @@
+name: Build and test Make4K
+description: >
+  Sets up Flutter, fetches the AI engine and face models (cached), then runs flutter analyze,
+  flutter build windows --release and flutter test. Shared by the CI and Release workflows.
+  Run actions/checkout first.
+
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version: 3.38.9
+        cache: true
+
+    - uses: actions/cache@v6
+      with:
+        path: |
+          engine
+          build_deps
+        key: engine-${{ hashFiles('tools/fetch_engine.ps1', 'tools/convert_srvgg.py') }}
+
+    - name: Fetch the AI engine and face models
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}  # the face model is a release asset of this repo
+      run: ./tools/fetch_engine.ps1
+
+    - shell: pwsh
+      run: flutter pub get
+    - shell: pwsh
+      run: flutter analyze
+    # Build first: the face tests run the helper the build puts in build/.
+    - shell: pwsh
+      run: flutter build windows --release
+    - shell: pwsh
+      run: flutter test

@@ -89,14 +89,18 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 ## E4. Packaging & release (v1.0)
 
 **S4.1 Installable app.** As a user, I install Make4K like any Windows app.
-- [ ] T: Installer (Inno Setup) + portable zip
-- [ ] T: Version number shown in the app
+- [x] T: Installer (Inno Setup) + portable zip (per-user, no admin; `tools/package.ps1`; VC++ runtime app-local)
+- [x] T: Version number shown in the app (About button and title tooltip, from the pubspec version via the runner)
 
 **S4.2 Release automation.** As a developer, tagging a version publishes a release.
-- [ ] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release
+- [x] T: GitHub Actions: build on tag, attach installer + zip to a GitHub Release (plus SHA256SUMS.txt; manual run is a dry run)
 
 **S4.3 Explorer right-click "Make 4K" (optional).** As a user, I can upscale without opening the app.
-- [ ] T: Installer registers a per-user context-menu entry that opens the app with the files
+- [x] T: Installer registers a per-user context-menu entry that opens the app with the files (optional task, ticked
+  by default; HKCU `SystemFileAssociations` for every supported image type and `Directory`; classic verb, so on
+  Windows 11 it is under "Show more options": a top-level entry needs a packaged IExplorerCommand, out of scope.
+  Make4K became single-instance so a multi-selection, one process per file, lands in one window as one batch.
+  Files are only added to the list; the user presses Make 4K)
 
 ## E5. Android version (Later)
 

@@ -41,6 +41,32 @@ void main() {
     });
   });
 
+  group('planAiPassesFor', () {
+    test('normal and tiny images get the usual passes', () {
+      expect(planAiPassesFor(640, 480), 2);
+      expect(planAiPassesFor(3000, 1500), 1);
+      expect(planAiPassesFor(1, 1), 2);
+      expect(planAiPassesFor(200, 4), 2);
+      expect(planAiPassesFor(500, 1), 2);
+    });
+    test('strips too thin for the engine get a plain resize', () {
+      // 3000x1 would go to the engine as 30720x16, too wide for its PNG writer.
+      expect(planAiPassesFor(3000, 1), 0);
+      expect(planAiPassesFor(1, 3000), 0);
+      expect(planAiPassesFor(1100, 1), 0);
+    });
+    test('no planned engine input is ever above the limit', () {
+      for (final (w, h) in [(3000, 2), (1500, 1), (1024, 1), (5000, 9), (200, 1), (959, 1), (1, 900)]) {
+        var (cw, ch) = (w, h);
+        for (var i = 0; i < planAiPassesFor(w, h); i++) {
+          final s = aiInputSize(cw, ch) ?? (width: cw, height: ch);
+          expect(s.width <= maxEngineInput && s.height <= maxEngineInput, isTrue, reason: '${w}x$h pass $i: $s');
+          (cw, ch) = (s.width * 4, s.height * 4);
+        }
+      }
+    });
+  });
+
   test('describePlan', () {
     expect(describePlan(0), 'resize only');
     expect(describePlan(1), '4× AI');

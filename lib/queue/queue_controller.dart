@@ -53,7 +53,7 @@ class QueueItem {
 
   int? get aiPasses {
     final w = width, h = height;
-    return w == null || h == null ? null : planAiPasses(w > h ? w : h);
+    return w == null || h == null ? null : planAiPassesFor(w, h);
   }
 
   ({int width, int height})? get outputDims {
@@ -145,26 +145,27 @@ class QueueController extends ChangeNotifier {
   /// then reads each image's size in the background. Images added during a
   /// run are included in it.
   Future<AddResult> addPaths(Iterable<String> paths) async {
+    final candidates = <String>[];
+    for (final path in paths) {
+      if (FileSystemEntity.isDirectorySync(path)) {
+        candidates.addAll(await _background(_listImagesJob(path)));
+      } else if (FileSystemEntity.isFileSync(path)) {
+        candidates.add(path);
+      }
+    }
+
+    // Checked against the list only now, after the last await: another add
+    // may have finished while a folder was being listed (#48).
     final known = {for (final i in _items) _key(i.path)};
     final added = <QueueItem>[];
     var notImages = 0, duplicates = 0;
-
-    void consider(String path) {
+    for (final path in candidates) {
       if (!isQueueableImage(path)) {
         notImages++;
       } else if (!known.add(_key(path))) {
         duplicates++;
       } else {
         added.add(QueueItem(p.normalize(p.absolute(path))));
-      }
-    }
-
-    for (final path in paths) {
-      if (FileSystemEntity.isDirectorySync(path)) {
-        final files = await _background(_listImagesJob(path));
-        files.forEach(consider);
-      } else if (FileSystemEntity.isFileSync(path)) {
-        consider(path);
       }
     }
 

@@ -6,7 +6,6 @@ import 'dart:isolate';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
-import 'package:make4k/pipeline/image_ops.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
@@ -202,6 +201,20 @@ Future<void> main() async {
   );
 
   test(
+    'strips too thin for the engine get a plain resize (bug #40)',
+    () async {
+      final src = p.join(tmp.path, 'strip.png');
+      File(src).writeAsBytesSync(img.encodePng(img.Image(width: 3000, height: 1)..clear(img.ColorRgb8(200, 50, 50))));
+      final r = await run(src);
+      expect(r.aiPasses, 0);
+      expect(sizeOf(r.outputPath), (w: 3840, h: 1));
+      expect(img.decodeImage(File(r.outputPath).readAsBytesSync())!.getPixel(1920, 0), img.ColorRgb8(200, 50, 50));
+    },
+    skip: skip,
+    timeout: t,
+  );
+
+  test(
     'CMYK JPEG comes out with the right colours',
     () async {
       final src = p.join(tmp.path, 'cmyk.jpg');
@@ -304,13 +317,14 @@ Future<void> main() async {
     expect(p.basename(r.outputPath), 'taken_4K (2).jpg');
   }, timeout: t);
 
+  // Needs no GPU: the image is above 4K, so it would skip the AI.
   test('a file deleted before its turn is reported as missing, not as a save error (bug #31)', () async {
     final src = makeImage('vanish.jpg', 4000, 3000);
     final q = QueueController();
     await q.addPaths([src]);
     File(src).deleteSync();
     await q.start(pipeline, model: UpscaleModel.photo, gpuId: 0);
+    expect(q.items.single.state, QueueItemState.failed);
     expect(q.items.single.error, startsWith("Can't open the file"));
-    expect(ImageDecodeException('x').message, isNotEmpty);
   }, timeout: t);
 }

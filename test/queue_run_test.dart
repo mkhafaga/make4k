@@ -196,6 +196,14 @@ void main() {
       contains('the disk is full'),
     );
     expect(
+      describeFailure(ImageDecodeException('x', "Can't open the file: The system cannot find the file specified.")),
+      "Can't open the file: The system cannot find the file specified.",
+    );
+    expect(
+      describeFailure(SaveException(r'C:\pics\a_4K.jpg', r"Couldn't save the 4K image in C:\pics: Access is denied.")),
+      r"Couldn't save the 4K image in C:\pics: Access is denied.",
+    );
+    expect(
       describeFailure(const FileSystemException('Cannot open file', 'x', OSError('Access is denied.', 5))),
       'File error: Access is denied. (x)',
     );

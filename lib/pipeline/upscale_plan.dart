@@ -49,6 +49,25 @@ int planAiPasses(int longSide) {
   return passes;
 }
 
+/// The engine can't write a result with a side of 65536 px or more (it leaves
+/// an empty file and still exits with 0), so its input stays at most this.
+const int maxEngineInput = 16383;
+
+/// How many 4x AI passes a [width] x [height] image gets: [planAiPasses], or
+/// 0 for strips so thin (about 1000:1) that enlarging the short side for the
+/// engine ([aiInputSize]) would pass [maxEngineInput]. Those get a plain resize.
+int planAiPassesFor(int width, int height) {
+  final passes = planAiPasses(width > height ? width : height);
+  var (w, h) = (width, height);
+  for (var i = 0; i < passes; i++) {
+    final engineSize = aiInputSize(w, h);
+    if (engineSize != null) (w, h) = (engineSize.width, engineSize.height);
+    if (w > maxEngineInput || h > maxEngineInput) return 0;
+    (w, h) = (w * 4, h * 4);
+  }
+  return passes;
+}
+
 /// Short description of the planned work, e.g. "4× AI" or "resize only".
 String describePlan(int passes) => switch (passes) {
   0 => 'resize only',

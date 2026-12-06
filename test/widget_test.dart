@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
@@ -46,6 +47,11 @@ class _FakeHost implements NativeHost {
 
   @override
   Future<void> openFile(String path) async => opened.add(path);
+
+  String version = '1.4.2+7';
+
+  @override
+  Future<String> appVersion() async => version;
 }
 
 /// Finishes every image at once.
@@ -107,7 +113,13 @@ void main() {
 
   late _InstantUpscaler upscaler;
 
-  Future<void> pumpApp(WidgetTester tester, {EngineStatus? status, bool faces = true, FailureLog? log}) async {
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    EngineStatus? status,
+    bool faces = true,
+    FailureLog? log,
+    NativeHost? nativeHost,
+  }) async {
     upscaler = _InstantUpscaler();
     tester.view
       ..physicalSize = const Size(1100, 800)
@@ -117,7 +129,7 @@ void main() {
       Make4KApp(
         engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
         upscaler: upscaler,
-        host: host,
+        host: nativeHost ?? host,
         // Run file work inline: isolates don't advance under the test clock.
         queue: QueueController(background: <R>(work) async => work(), log: log),
       ),
@@ -153,6 +165,47 @@ void main() {
     expect(find.text('Drop images or folders here'), findsNothing);
   });
 
+  testWidgets('files from Explorer (one process each) are added together, not started', (tester) async {
+    // The real bridge, with the runner side played by the test (S4.3).
+    const channel = MethodChannel('make4k/native');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    void fromRunner(List<String> paths) => messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(MethodCall('filesOpened', paths)),
+      (_) {},
+    );
+
+    final a = makePng('a.png', 640, 480), b = makePng('b.png', 640, 480);
+    final notes = p.join(tmp.path, 'notes.txt');
+    File(notes).writeAsStringSync('hi');
+    final bridge = NativeBridge(initialPaths: [a]);
+    await pumpApp(
+      tester,
+      status: EngineStatus.fromDevices(const [GpuDevice(0, 'NVIDIA GeForce RTX 4070')]),
+      nativeHost: bridge,
+    );
+
+    fromRunner([b]);
+    await tester.pump(const Duration(milliseconds: 100));
+    fromRunner([a]);
+    fromRunner([notes]);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('a.png'), findsNothing, reason: 'still gathering the burst');
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(find.text('a.png'), findsOneWidget);
+    expect(find.text('b.png'), findsOneWidget);
+    expect(find.text('2 images'), findsOneWidget);
+    // One note for the whole burst.
+    expect(find.text('1 file skipped (not an image) · 1 already in the list'), findsOneWidget);
+    // Added to the list only: the user presses Make 4K.
+    expect(upscaler.models, isEmpty);
+    final makeButton = find.ancestor(of: find.text('Make 4K'), matching: find.bySubtype<ButtonStyleButton>());
+    expect(tester.widget<ButtonStyleButton>(makeButton).onPressed, isNotNull);
+  });
   testWidgets('dropped files are added; other files are skipped with a note', (tester) async {
     await pumpApp(tester);
     final notes = p.join(tmp.path, 'notes.txt');
@@ -320,6 +373,37 @@ void main() {
     final chip = tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Restore faces'));
     expect(chip.onSelected, isNull);
     expect(chip.selected, isFalse);
+  });
+
+  group('version', () {
+    testWidgets('the About button shows the version from the runner', (tester) async {
+      await pumpApp(tester);
+      await tester.pump();
+      expect(find.byTooltip('About Make4K 1.4.2'), findsOneWidget);
+      expect(find.byTooltip('Make4K 1.4.2'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('About Make4K 1.4.2'));
+      await tester.pumpAndSettle();
+      expect(find.text('1.4.2 (build 7)'), findsOneWidget);
+      expect(find.textContaining('NerdyApps'), findsOneWidget);
+    });
+
+    testWidgets('an unknown version still gives a working About box', (tester) async {
+      host.version = '';
+      await pumpApp(tester);
+      await tester.pump();
+      await tester.tap(find.byTooltip('About Make4K'));
+      await tester.pumpAndSettle();
+      expect(find.text('unknown version'), findsOneWidget);
+    });
+
+    testWidgets('the About button is there with images in the list too', (tester) async {
+      host.nextPick = [makePng('a.png', 64, 48)];
+      await pumpApp(tester);
+      await tester.tap(find.text('Add images'));
+      await settle(tester);
+      expect(find.byTooltip('About Make4K 1.4.2'), findsOneWidget);
+    });
   });
 
   group('engine status', () {

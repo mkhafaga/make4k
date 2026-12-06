@@ -110,8 +110,7 @@ class UpscalePipeline implements Upscaler {
       var current = sourcePng;
       final alphaPng = p.join(tmp.path, 'alpha.png');
       final source = await _decodeUprightInIsolate(input, current, alphaPng);
-      final longSide = source.width > source.height ? source.width : source.height;
-      final passes = planAiPasses(longSide);
+      final passes = planAiPassesFor(source.width, source.height);
       var size = (width: source.width, height: source.height);
 
       // Faces are restored only after an AI upscale: in images that are
@@ -144,7 +143,10 @@ class UpscalePipeline implements Upscaler {
         } on EngineException {
           // One retry with small tiles: a full graphics card and driver
           // hiccups are the usual causes, and small tiles need the least
-          // GPU memory. A second failure is reported.
+          // GPU memory. An empty result ("encode image failed", #41) is
+          // retried too: a crash while writing looks the same, and sizes the
+          // engine can never write get no AI pass at all (planAiPassesFor).
+          // A second failure is reported.
           checkCancelled();
           await engine.upscale(
             input: current,

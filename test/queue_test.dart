@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +90,27 @@ void main() {
       await q.addPaths([a]);
       final r = await q.addPaths([a.toUpperCase(), write('n.txt', 'x'.codeUnits)]);
       expect(r, (added: 0, notImages: 1, duplicates: 1));
+      expect(q.items, hasLength(1));
+    });
+
+    // S4.3: files from Explorer's right-click arrive while an earlier add is
+    // still listing a folder in the background; nothing may be listed twice.
+    test('an add that finishes while a folder is still being listed is not repeated', () async {
+      final inFolder = write('album/a.png', png);
+      final listing = Completer<void>();
+      var calls = 0;
+      final q = QueueController(
+        background: <R>(work) async {
+          // Hold back only the first job: listing the folder.
+          if (calls++ == 0) await listing.future;
+          return work();
+        },
+      );
+      final slow = q.addPaths([p.join(tmp.path, 'album')]);
+      final quick = await q.addPaths([inFolder]);
+      expect(quick.added, 1);
+      listing.complete();
+      expect(await slow, (added: 0, notImages: 0, duplicates: 1));
       expect(q.items, hasLength(1));
     });
 

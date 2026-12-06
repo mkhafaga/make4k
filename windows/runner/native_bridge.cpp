@@ -12,6 +12,11 @@
 
 #include "utils.h"
 
+// FLUTTER_VERSION (pubspec "version", e.g. "1.2.0+3") is set by runner/CMakeLists.txt.
+#ifndef FLUTTER_VERSION
+#define FLUTTER_VERSION ""
+#endif
+
 using flutter::EncodableList;
 using flutter::EncodableValue;
 using Microsoft::WRL::ComPtr;
@@ -131,6 +136,17 @@ NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window)
           const bool ok = method == "showInFolder" ? ShowInFolder(wide)
                                                    : OpenWithDefaultApp(wide);
           result->Success(EncodableValue(ok));
+        } else if (method == "openFilesReady") {
+          // Dart listens now: hand over what came in during startup.
+          dart_ready_ = true;
+          if (!pending_paths_.empty()) {
+            channel_->InvokeMethod("filesOpened", std::make_unique<EncodableValue>(
+                                                     std::move(pending_paths_)));
+            pending_paths_.clear();
+          }
+          result->Success();
+        } else if (method == "appVersion") {
+          result->Success(EncodableValue(std::string(FLUTTER_VERSION)));
         } else {
           result->NotImplemented();
         }
@@ -154,4 +170,17 @@ void NativeBridge::HandleDropFiles(HDROP drop) {
     channel_->InvokeMethod("filesDropped",
                            std::make_unique<EncodableValue>(paths));
   }
+}
+
+void NativeBridge::OpenFiles(const std::vector<std::wstring>& paths) {
+  EncodableList utf8;
+  for (const auto& path : paths) {
+    utf8.emplace_back(Utf8FromUtf16(path.c_str()));
+  }
+  if (utf8.empty()) return;  // just "bring Make4K to the front"
+  if (!dart_ready_) {
+    pending_paths_.insert(pending_paths_.end(), utf8.begin(), utf8.end());
+    return;
+  }
+  channel_->InvokeMethod("filesOpened", std::make_unique<EncodableValue>(utf8));
 }
