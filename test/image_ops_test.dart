@@ -67,6 +67,13 @@ void main() {
     expect(parts, isEmpty, reason: 'no temporary file left');
   });
 
+  test('saveFinal4K saves a result whose name is at the 255-character limit', () {
+    File(path('in.png')).writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
+    final dst = path('${'n' * 248}_4K.png'); // 255 characters
+    saveFinal4K(path('in.png'), dst, jpeg: false);
+    expect(File(dst).lengthSync(), greaterThan(0));
+  });
+
   test('unpredictablePath gives a different name every time', () {
     final names = {for (var i = 0; i < 50; i++) unpredictablePath(r'C:\x\a_4K.png', '.part')};
     expect(names, hasLength(50));

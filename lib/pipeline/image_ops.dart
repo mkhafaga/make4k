@@ -509,7 +509,9 @@ ImageDims saveFinal4K(
   // A new file with a random name, created only if nothing (not even a link)
   // has that name: the write never lands in, and the cleanup never deletes,
   // a file someone else put there (bug #90).
-  final part = File(unpredictablePath(dst, '.part'));
+  // A fixed-length name in the result's folder (".make4k.<16 hex>.part"), so
+  // a long result name still fits Windows' 255-character limit.
+  final part = File(unpredictablePath('${File(dst).parent.path}${Platform.pathSeparator}.make4k', '.part'));
   var created = false;
   try {
     part.createSync(exclusive: true);
