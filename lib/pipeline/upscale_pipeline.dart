@@ -44,6 +44,19 @@ abstract class Upscaler {
   });
 }
 
+// Isolate jobs. Each closure is built here, in a scope holding only plain
+// arguments: a closure built inside run() would drag run()'s whole context
+// (including onProgress, which can reach the widget tree) into the isolate
+// message and fail with "object is unsendable".
+Future<ImageDims> _decodeUprightInIsolate(String src, String dstPng) =>
+    Isolate.run(() => decodeUpright(src, dstPng));
+
+Future<ImageDims> _resizeInIsolate(String src, String dstPng, int longSide) =>
+    Isolate.run(() => resizeLongSide(src, dstPng, longSide));
+
+Future<ImageDims> _saveInIsolate(String src, String dst, bool jpeg) =>
+    Isolate.run(() => saveFinal4K(src, dst, jpeg: jpeg));
+
 class UpscalePipeline implements Upscaler {
   UpscalePipeline(this.engine);
 
@@ -70,8 +83,7 @@ class UpscalePipeline implements Upscaler {
     try {
       onProgress?.call(UpscaleStage.preparing, 0);
       var current = p.join(tmp.path, 'source.png');
-      final uprightPng = current;
-      final source = await Isolate.run(() => decodeUpright(input, uprightPng));
+      final source = await _decodeUprightInIsolate(input, current);
       final longSide = source.width > source.height ? source.width : source.height;
       final passes = planAiPasses(longSide);
       var size = (width: source.width, height: source.height);
@@ -80,9 +92,8 @@ class UpscalePipeline implements Upscaler {
       for (var i = 0; i < passes; i++) {
         checkCancelled();
         if (size.width > maxAiInput || size.height > maxAiInput) {
-          final from = current;
           final to = p.join(tmp.path, 'prescaled_$i.png');
-          final r = await Isolate.run(() => resizeLongSide(from, to, maxAiInput));
+          final r = await _resizeInIsolate(current, to, maxAiInput);
           current = to;
           size = (width: r.width, height: r.height);
         }
@@ -106,8 +117,7 @@ class UpscalePipeline implements Upscaler {
       onProgress?.call(UpscaleStage.saving, _prepareShare + aiShare);
       final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha);
       final dest = uniqueOutputPath(input, jpeg: jpeg, exists: (f) => File(f).existsSync());
-      final from = current;
-      final result = await Isolate.run(() => saveFinal4K(from, dest, jpeg: jpeg));
+      final result = await _saveInIsolate(current, dest, jpeg);
       onProgress?.call(UpscaleStage.done, 1);
 
       return UpscaleResult(

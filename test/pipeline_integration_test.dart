@@ -1,6 +1,7 @@
 // End-to-end runs of the 4K pipeline on the real engine. Skipped without the
 // engine or a Vulkan GPU (for example on CI runners).
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -103,6 +104,31 @@ Future<void> main() async {
     expect(q.items.map((i) => p.basename(i.result!.outputPath)), ['q1_4K.png', 'q2_4K.jpg']);
     expect(sizeOf(q.items.last.result!.outputPath), (w: 3840, h: 2160));
   }, skip: skip, timeout: t);
+
+  // Needs no engine or GPU: images above 4K skip the AI. The callbacks hold a
+  // ReceivePort, which can't be sent to an isolate, like the app's widget tree.
+  test('isolate work never captures the progress callback or listeners', () async {
+    final unsendable = ReceivePort();
+    addTearDown(unsendable.close);
+    final stages = <UpscaleStage>[];
+    final r = await pipeline.run(
+      makeImage('big.jpg', 5000, 2500),
+      model: UpscaleModel.photo,
+      gpuId: 0,
+      onProgress: (stage, v) {
+        unsendable.hashCode;
+        stages.add(stage);
+      },
+    );
+    expect(r.aiPasses, 0);
+    expect(stages.last, UpscaleStage.done);
+
+    final q = QueueController()..addListener(() => unsendable.hashCode);
+    makeImage('folder_a.png', 64, 48);
+    final added = await q.addPaths([tmp.path]);
+    expect(added.added, greaterThanOrEqualTo(2));
+    expect(q.items.map((i) => i.state), everyElement(QueueItemState.ready));
+  }, timeout: t);
 
   test('cancel leaves no output', () async {
     final src = makeImage('stop.jpg', 1280, 720);

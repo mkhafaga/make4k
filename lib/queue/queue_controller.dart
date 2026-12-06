@@ -79,6 +79,12 @@ typedef BackgroundRunner = Future<R> Function<R>(R Function() work);
 
 Future<R> _runInIsolate<R>(R Function() work) => Isolate.run(work);
 
+// Background jobs are built here so they capture only the path, never the
+// controller (whose listeners reach the widget tree and can't be sent).
+List<String> Function() _listImagesJob(String dir) => () => _imagesIn(dir);
+
+({int width, int height}) Function() _readSizeJob(String path) => () => readImageSize(path);
+
 /// Short, user-facing reason an image failed.
 String describeFailure(Object error) => switch (error) {
       ImageDecodeException() => "Can't read this image (unsupported or damaged file)",
@@ -141,7 +147,7 @@ class QueueController extends ChangeNotifier {
 
     for (final path in paths) {
       if (FileSystemEntity.isDirectorySync(path)) {
-        final files = await _background(() => _imagesIn(path));
+        final files = await _background(_listImagesJob(path));
         files.forEach(consider);
       } else if (FileSystemEntity.isFileSync(path)) {
         consider(path);
@@ -162,7 +168,7 @@ class QueueController extends ChangeNotifier {
   Future<void> _readSize(QueueItem item) async {
     final path = item.path;
     try {
-      final size = await _background(() => readImageSize(path));
+      final size = await _background(_readSizeJob(path));
       item
         ..width = size.width
         ..height = size.height
