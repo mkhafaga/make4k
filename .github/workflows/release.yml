@@ -10,21 +10,27 @@ on:
     tags: ['v*.*.*']
   workflow_dispatch:
 
+# Read-only by default: only the publish job, which runs no build code, gets a token that can write.
 permissions:
-  contents: write  # gh release create
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: windows-latest
     env:
       # Only set for tag pushes; release_check.ps1 skips the tag check when it is empty.
       RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Fail fast, before the long build, if the tag and pubspec.yaml disagree.
       - name: Check the tag matches pubspec.yaml
@@ -52,28 +58,41 @@ jobs:
         shell: pwsh
         run: ./tools/release_check.ps1 -Tag $env:RELEASE_TAG -DistDir dist -NotesFile dist/release-notes.md
 
-      - name: Upload files (dry run)
-        if: env.RELEASE_TAG == ''
+      # The release files for the publish job; on a manual run (dry run) this artifact is the result.
+      - name: Upload release files
         uses: actions/upload-artifact@v7
         with:
           name: make4k-${{ steps.meta.outputs.version }}-release
           path: |
-            dist/Make4K-*-setup.exe
-            dist/Make4K-*-portable.zip
+            dist/Make4K-${{ steps.meta.outputs.version }}-setup.exe
+            dist/Make4K-${{ steps.meta.outputs.version }}-portable.zip
             dist/SHA256SUMS.txt
             dist/release-notes.md
+          if-no-files-found: error
           retention-days: 7
 
+  publish:
+    # Tag pushes only, and only after the build job (tag check, analyze, build, test, package) succeeded.
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # gh release create
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: make4k-${{ needs.build.outputs.version }}-release
+          path: dist
+
       - name: Create GitHub Release
-        if: env.RELEASE_TAG != ''
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.meta.outputs.version }}
-          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
-          $files = "dist/Make4K-$env:VERSION-setup.exe", "dist/Make4K-$env:VERSION-portable.zip", 'dist/SHA256SUMS.txt'
-          $flags = @('--verify-tag', '--generate-notes', '--notes-file', 'dist/release-notes.md')
-          if ($env:PRERELEASE -eq 'true') { $flags += '--prerelease' } else { $flags += '--latest' }
-          gh release create $env:RELEASE_TAG @files --title "Make4K $($env:RELEASE_TAG.Substring(1))" @flags
-          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+          flags=(--verify-tag --generate-notes --notes-file dist/release-notes.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "$TAG" "dist/Make4K-$VERSION-setup.exe" "dist/Make4K-$VERSION-portable.zip" \
+            dist/SHA256SUMS.txt --title "Make4K ${TAG#v}" "${flags[@]}"
