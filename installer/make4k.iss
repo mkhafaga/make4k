@@ -69,11 +69,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [InstallDelete]
 ; Upgrades: remove what the previous version installed, so files a newer
 ; version no longer ships (old models, renamed DLLs, Flutter assets) don't
-; linger. Only the app's own folders and files, never the whole directory.
-Type: filesandordirs; Name: "{app}\data"
-Type: filesandordirs; Name: "{app}\engine"
-Type: files; Name: "{app}\*.dll"
-Type: files; Name: "{app}\*.json"
+; linger. Only the app's own folders and files, never the whole directory,
+; and only when upgrading Make4K in the same folder: a fresh install may go
+; into a folder that already holds other files with these names.
+Type: filesandordirs; Name: "{app}\data"; Check: IsUpgradeInPlace
+Type: filesandordirs; Name: "{app}\engine"; Check: IsUpgradeInPlace
+Type: files; Name: "{app}\*.dll"; Check: IsUpgradeInPlace
+Type: files; Name: "{app}\*.json"; Check: IsUpgradeInPlace
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -85,3 +87,19 @@ Name: "{autodesktop}\Make4K"; Filename: "{app}\make4k.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\make4k.exe"; Description: "{cm:LaunchProgram,Make4K}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  // Where Setup records this app's install (per user). Keep the GUID in step with AppId.
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{76554916-B721-46DA-BF9D-DB93568459C9}_is1';
+
+// True when Make4K is already installed in the folder being installed to, so
+// [InstallDelete] only ever clears a previous Make4K's own files.
+function IsUpgradeInPlace(): Boolean;
+var
+  Previous: String;
+begin
+  Result := RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', Previous) and
+    (CompareText(RemoveBackslashUnlessRoot(Previous), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) = 0) and
+    FileExists(ExpandConstant('{app}\make4k.exe'));
+end;

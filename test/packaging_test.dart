@@ -48,6 +48,21 @@ void main() {
       expect(iss, contains(r'Type: filesandordirs; Name: "{app}\data"'));
     });
 
+    // A fresh install may go into a folder that already has other files in it;
+    // only an upgrade of Make4K in that same folder may clear old files (#42).
+    test('only clears old files when upgrading Make4K in the same folder', () {
+      final section = RegExp(r'^\[InstallDelete\]\s*$([\s\S]*?)^\[', multiLine: true).firstMatch(iss)!.group(1)!;
+      final entries = section.split('\n').map((l) => l.trim()).where((l) => l.startsWith('Type:')).toList();
+      expect(entries, isNotEmpty);
+      for (final entry in entries) {
+        expect(entry, endsWith('Check: IsUpgradeInPlace'), reason: entry);
+      }
+      expect(iss, contains('function IsUpgradeInPlace(): Boolean;'));
+      // The check reads the uninstall key Setup writes for this AppId.
+      final appId = RegExp(r'^AppId=\{(\{[0-9A-F-]+\})$', multiLine: true).firstMatch(iss)!.group(1)!;
+      expect(iss, contains('CurrentVersion\\Uninstall\\${appId}_is1'));
+    });
+
     test('names the output after the pubspec version', () {
       expect(iss, contains('OutputBaseFilename=Make4K-{#AppVersion}-setup'));
       final pubspec = File('pubspec.yaml').readAsStringSync();
