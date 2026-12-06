@@ -6,6 +6,30 @@ Nothing is uploaded.
 
 Status: early development. See [PLAN.md](PLAN.md) and the [project board](https://github.com/users/mkhafaga/projects/5).
 
+## Install
+
+Make4K runs on 64-bit Windows 10 or 11. Two downloads, same app:
+
+- **`Make4K-<version>-setup.exe`**: installs for your user account only (no admin rights needed) into
+  `%LOCALAPPDATA%\Programs\Make4K`, adds a Start menu shortcut, and can be removed from Settings > Apps.
+  Running a newer setup upgrades in place.
+  The setup also offers **Add 'Make 4K' to the right-click menu for images** (ticked by default).
+- **`Make4K-<version>-portable.zip`**: unzip anywhere and run `make4k.exe`. Nothing is installed.
+
+Everything it needs (the AI engine, models and the Visual C++ runtime) is included.
+The downloads are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC" the first time:
+click **More info** and then **Run anyway**.
+
+The version is shown under the (i) button in the top-right corner of the app.
+
+### Right-click "Make 4K"
+
+With that option, right-clicking images (JPG, PNG, WebP, BMP, GIF, TIFF) or a folder in File Explorer shows
+**Make 4K**. It opens Make4K with them in the list (a folder adds every image inside); press **Make 4K** in the app to
+start. If Make4K is already open, the images join its list and the window comes to the front: only one Make4K runs at
+a time. On Windows 11 the entry is under **Show more options** (Shift+F10); a top-level entry on the new menu needs
+a packaged app, which Make4K isn't yet. Uninstalling removes the entry.
+
 ## Develop
 
 Requirements: Flutter (stable) with Windows desktop support and Visual Studio 2022 Build Tools (C++ workload).
@@ -45,6 +69,42 @@ official `GFPGANv1.4.pth` (needs Python with `torch` and `onnx`):
 python tools/export_gfpgan.py GFPGANv1.4.pth gfpgan_v1.4.onnx
 powershell -ExecutionPolicy Bypass -File tools/fetch_engine.ps1 -GfpganOnnx gfpgan_v1.4.onnx
 ```
+### Package
+
+`tools/package.ps1` builds the release and writes the installer and portable zip to `dist/`, named after the
+`version` in `pubspec.yaml` (bump it there; the app, the exe's version info and the installer all use it):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/package.ps1             # build, then package
+powershell -ExecutionPolicy Bypass -File tools/package.ps1 -SkipBuild  # package the existing release build
+```
+
+It needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (found on `PATH` or in its usual install folders, or
+pass `-Iscc <path>`). The installer script is `installer/make4k.iss`. The build copies the Visual C++ runtime DLLs
+from Visual Studio's redist folder next to `make4k.exe` and the face helper, so no separate runtime install is needed.
+
+`tools/check_single_instance.ps1` checks with a debug build (`flutter build windows --debug`) that a second `make4k.exe`,
+as started by the right-click entry, hands its files to the running one and exits.
+
+### Release
+
+Pushing a version tag publishes a GitHub Release (`.github/workflows/release.yml`):
+
+1. Bump `version:` in `pubspec.yaml` (for example `1.2.0+3`) and commit it to `main`.
+2. Tag that commit with the same version and push the tag:
+
+   ```powershell
+   git tag v1.2.0
+   git push origin v1.2.0
+   ```
+
+The workflow checks that the tag matches `pubspec.yaml` (and fails if not), runs analyze, build and tests like CI,
+packages with `tools/package.ps1`, and creates the release with the installer, the portable zip and
+`SHA256SUMS.txt`, plus generated notes and an install note. A tag with a suffix such as `v1.2.0-beta.1` becomes a
+pre-release. Running the workflow by hand from the Actions tab is a dry run: it builds and packages, and attaches the
+files to the run instead of releasing. `tools/release_check.ps1` holds the tag check, checksums and notes
+(tested by `tools/release_check_test.ps1`).
+
 `tools/make4k_prototype.ps1` is a PowerShell prototype of the upscaling pipeline, kept as a reference.
 
 ## License

@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
 
+import 'app_version.dart';
 import 'engine/engine_service.dart';
 import 'engine/engine_status_banner.dart';
 import 'pipeline/upscale_pipeline.dart';
 import 'platform/native_bridge.dart';
+import 'queue/failure_log.dart';
 import 'queue/queue_controller.dart';
 import 'queue/queue_view.dart';
 import 'settings/app_settings.dart';
@@ -18,10 +23,11 @@ void main(List<String> args) {
     Make4KApp(
       engine: engine,
       upscaler: UpscalePipeline(engine),
-      host: NativeBridge(),
-      queue: QueueController(),
+      // Files or folders passed on the command line (Explorer's right-click
+      // "Make 4K", "Open with") are added to the list like dropped ones.
+      host: NativeBridge(initialPaths: args),
+      queue: QueueController(log: FailureLog.standard()),
       settings: SettingsStore.forCurrentUser(),
-      initialPaths: args,
     ),
   );
 }
@@ -34,7 +40,6 @@ class Make4KApp extends StatelessWidget {
     required this.host,
     required this.queue,
     this.settings,
-    this.initialPaths = const [],
   });
 
   final EngineService engine;
@@ -45,9 +50,6 @@ class Make4KApp extends StatelessWidget {
   /// Where the user's choices are remembered; null remembers nothing.
   final SettingsStore? settings;
 
-  /// Files or folders passed on the command line (e.g. "Open with").
-  final List<String> initialPaths;
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -56,14 +58,7 @@ class Make4KApp extends StatelessWidget {
       themeMode: ThemeMode.system,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, brightness: Brightness.dark, useMaterial3: true),
-      home: HomeScreen(
-        engine: engine,
-        upscaler: upscaler,
-        host: host,
-        queue: queue,
-        settings: settings,
-        initialPaths: initialPaths,
-      ),
+      home: HomeScreen(engine: engine, upscaler: upscaler, host: host, queue: queue, settings: settings),
     );
   }
 }
@@ -76,7 +71,6 @@ class HomeScreen extends StatefulWidget {
     required this.host,
     required this.queue,
     this.settings,
-    this.initialPaths = const [],
   });
 
   final EngineService engine;
@@ -84,7 +78,6 @@ class HomeScreen extends StatefulWidget {
   final NativeHost host;
   final QueueController queue;
   final SettingsStore? settings;
-  final List<String> initialPaths;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -99,6 +92,9 @@ class _HomeScreenState extends State<HomeScreen> {
   late AppSettings _settings = widget.settings?.load() ?? const AppSettings();
   late final bool _facesAvailable = widget.engine.facesInstalled;
 
+  /// Pubspec version from the runner ("1.2.0+3"); "" until it arrives.
+  String _version = '';
+
   QueueController get _queue => widget.queue;
 
   @override
@@ -109,7 +105,9 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.engine.probe().then((s) {
       if (mounted) setState(() => _status = s);
     });
-    if (widget.initialPaths.isNotEmpty) _add(widget.initialPaths);
+    widget.host.appVersion().then((v) {
+      if (mounted) setState(() => _version = v);
+    });
   }
 
   @override
@@ -140,6 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _add(List<String> paths) async {
+    _debugTestLog(paths);
     final r = await _queue.addPaths(paths);
     if (!mounted) return;
     final notes = [
@@ -148,6 +147,16 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     if (r.added == 0 && notes.isEmpty) notes.add('No images found');
     if (notes.isNotEmpty) _snack(notes.join(' · '));
+  }
+
+  void _showAbout() {
+    showAboutDialog(
+      context: context,
+      applicationName: 'Make4K',
+      applicationVersion: versionDetails(_version),
+      applicationIcon: Icon(Icons.hd_outlined, size: 40, color: Theme.of(context).colorScheme.primary),
+      applicationLegalese: 'Offline AI upscaler by NerdyApps · MIT license',
+    );
   }
 
   Future<void> _pickImages() async => _add(await widget.host.pickImages());
@@ -195,12 +204,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Icon(Icons.hd_outlined, color: theme.colorScheme.primary),
-            const SizedBox(width: 8),
-            const Flexible(child: Text('Make4K', overflow: TextOverflow.ellipsis, softWrap: false)),
-          ],
+        title: Tooltip(
+          message: versionLabel(_version),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.hd_outlined, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              const Flexible(child: Text('Make4K', overflow: TextOverflow.ellipsis, softWrap: false)),
+            ],
+          ),
         ),
         actions: [
           if (!_queue.isEmpty) ...[
@@ -257,6 +270,11 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: running ? null : _openSettings,
             icon: const Icon(Icons.settings_outlined),
           ),
+          IconButton(
+            tooltip: 'About ${versionLabel(_version)}',
+            onPressed: _showAbout,
+            icon: const Icon(Icons.info_outline),
+          ),
           const SizedBox(width: 8),
         ],
         bottom: running
@@ -272,7 +290,12 @@ class _HomeScreenState extends State<HomeScreen> {
               onAddFolders: _pickFolders,
               destination: describeDestination(_settings.outputFolder),
             )
-          : QueueList(controller: _queue, onShowInFolder: widget.host.showInFolder, onOpen: widget.host.openFile),
+          : QueueList(
+              controller: _queue,
+              onShowInFolder: widget.host.showInFolder,
+              onOpen: widget.host.openFile,
+              onShowLog: _queue.log == null ? null : () => widget.host.openFile(_queue.log!.path),
+            ),
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         // Controls on one line (two in narrow windows), engine status below.
@@ -352,4 +375,15 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+/// Debug builds only: with MAKE4K_TEST_LOG set to a file, each list of paths the
+/// home screen adds is appended to it as one line (paths joined by "|"). Lets a
+/// script check that files sent by a second Make4K process reach the running one,
+/// together (tools/check_single_instance.ps1). Compiled out of release builds.
+void _debugTestLog(List<String> paths) {
+  if (!kDebugMode) return;
+  final log = Platform.environment['MAKE4K_TEST_LOG'];
+  if (log == null || log.isEmpty) return;
+  File(log).writeAsStringSync('${paths.join('|')}\n', mode: FileMode.append, flush: true);
 }

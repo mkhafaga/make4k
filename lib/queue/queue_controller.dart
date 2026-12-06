@@ -7,9 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../engine/engine_service.dart';
-import '../pipeline/image_ops.dart' show ImageDecodeException;
+import '../pipeline/image_ops.dart' show ImageDecodeException, SaveException, osMessage;
 import '../pipeline/upscale_pipeline.dart';
 import '../pipeline/upscale_plan.dart';
+import 'failure_log.dart';
 import 'image_header.dart';
 
 enum QueueItemState {
@@ -52,7 +53,7 @@ class QueueItem {
 
   int? get aiPasses {
     final w = width, h = height;
-    return w == null || h == null ? null : planAiPasses(w > h ? w : h);
+    return w == null || h == null ? null : planAiPassesFor(w, h);
   }
 
   ({int width, int height})? get outputDims {
@@ -87,20 +88,33 @@ List<String> Function() _listImagesJob(String dir) =>
 
 /// Short, user-facing reason an image failed.
 String describeFailure(Object error) => switch (error) {
-  ImageDecodeException() => "Can't read this image (unsupported or damaged file)",
-  EngineException(:final message) => message,
+  ImageDecodeException(:final message) => message,
+  SaveException(:final message) => message,
   OutputFolderException(:final message) => message,
-  FileSystemException(:final osError, :final message) =>
-    "Couldn't save the 4K image: ${osError?.message.trim() ?? message}",
+  EngineException(:final message) => message,
+  FileSystemException() => 'File error: ${osMessage(error)}${error.path == null ? '' : ' (${error.path})'}',
+  OutOfMemoryError() => 'Not enough memory for this image',
+  _ => 'Unexpected error: $error',
+};
+
+/// Everything known about a failure, for the log file.
+String failureDetails(Object error) => switch (error) {
+  ImageDecodeException(:final details) => details,
+  SaveException(:final path, :final details) => '$path: $details',
+  EngineException(:final details) => details,
   _ => error.toString(),
 };
 
 /// The list of images, and running "Make 4K" over it one image at a time.
 class QueueController extends ChangeNotifier {
   /// [background] runs folder listing and size reading; tests can run it inline.
-  QueueController({BackgroundRunner? background}) : _background = background ?? _runInIsolate;
+  /// Failures are written to [log] when given.
+  QueueController({BackgroundRunner? background, this.log}) : _background = background ?? _runInIsolate;
 
   final BackgroundRunner _background;
+
+  /// Where failures are recorded, one line each.
+  final FailureLog? log;
   final List<QueueItem> _items = [];
 
   UnmodifiableListView<QueueItem> get items => UnmodifiableListView(_items);
@@ -132,26 +146,27 @@ class QueueController extends ChangeNotifier {
   /// then reads each image's size in the background. Images added during a
   /// run are included in it.
   Future<AddResult> addPaths(Iterable<String> paths) async {
+    final candidates = <String>[];
+    for (final path in paths) {
+      if (FileSystemEntity.isDirectorySync(path)) {
+        candidates.addAll(await _background(_listImagesJob(path)));
+      } else if (FileSystemEntity.isFileSync(path)) {
+        candidates.add(path);
+      }
+    }
+
+    // Checked against the list only now, after the last await: another add
+    // may have finished while a folder was being listed (#48).
     final known = {for (final i in _items) _key(i.path)};
     final added = <QueueItem>[];
     var notImages = 0, duplicates = 0;
-
-    void consider(String path) {
-      if (!isSupportedImage(path)) {
+    for (final path in candidates) {
+      if (!isQueueableImage(path)) {
         notImages++;
       } else if (!known.add(_key(path))) {
         duplicates++;
       } else {
         added.add(QueueItem(p.normalize(p.absolute(path))));
-      }
-    }
-
-    for (final path in paths) {
-      if (FileSystemEntity.isDirectorySync(path)) {
-        final files = await _background(_listImagesJob(path));
-        files.forEach(consider);
-      } else if (FileSystemEntity.isFileSync(path)) {
-        consider(path);
       }
     }
 
@@ -174,10 +189,11 @@ class QueueController extends ChangeNotifier {
         ..width = size.width
         ..height = size.height
         ..state = QueueItemState.ready;
-    } on Object {
+    } on Object catch (e) {
       item
         ..state = QueueItemState.unreadable
-        ..error = "Can't read this image (unsupported or damaged file)";
+        ..error = describeFailure(e);
+      log?.add(path, item.error!, failureDetails(e));
       if (_running) _runTotal--; // won't be processed
     }
     if (_items.contains(item)) notifyListeners();
@@ -270,9 +286,11 @@ class QueueController extends ChangeNotifier {
           next.state = QueueItemState.cancelled;
           cancelled++;
         } on Object catch (e) {
+          // Whatever went wrong, it stays with this image: the run moves on.
           next
             ..state = QueueItemState.failed
             ..error = describeFailure(e);
+          log?.add(next.path, next.error!, failureDetails(e));
           failed++;
         }
         next
@@ -307,7 +325,7 @@ List<String> _imagesIn(String dir) {
   final files = <String>[];
   try {
     for (final e in Directory(dir).listSync(recursive: true, followLinks: false)) {
-      if (e is File && isSupportedImage(e.path)) files.add(e.path);
+      if (e is File && isQueueableImage(e.path)) files.add(e.path);
     }
   } on FileSystemException {
     // Unreadable subfolder: keep what was found.

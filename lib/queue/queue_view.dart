@@ -78,11 +78,20 @@ class DropZone extends StatelessWidget {
 
 /// The queued images.
 class QueueList extends StatelessWidget {
-  const QueueList({super.key, required this.controller, required this.onShowInFolder, required this.onOpen});
+  const QueueList({
+    super.key,
+    required this.controller,
+    required this.onShowInFolder,
+    required this.onOpen,
+    this.onShowLog,
+  });
 
   final QueueController controller;
   final void Function(String path) onShowInFolder;
   final void Function(String path) onOpen;
+
+  /// Opens the failure log; offered on images that failed.
+  final VoidCallback? onShowLog;
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +109,7 @@ class QueueList extends StatelessWidget {
           onCancel: controller.cancelCurrent,
           onShowInFolder: () => onShowInFolder(item.result!.outputPath),
           onOpen: () => onOpen(item.result!.outputPath),
+          onShowLog: onShowLog,
         );
       },
     );
@@ -137,7 +147,8 @@ String describeItem(QueueItem item) {
         1 => ' · 1 face restored',
         final n => ' · $n faces restored',
       };
-      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}$faces';
+      final note = r.note == null ? '' : ' · ${r.note}';
+      return 'Saved as ${p.basename(r.outputPath)} · ${r.width} × ${r.height}$faces$note';
     case QueueItemState.failed:
       return item.error ?? 'Failed';
     case QueueItemState.cancelled:
@@ -153,6 +164,7 @@ class QueueTile extends StatelessWidget {
     required this.onCancel,
     required this.onShowInFolder,
     required this.onOpen,
+    this.onShowLog,
   });
 
   final QueueItem item;
@@ -160,6 +172,7 @@ class QueueTile extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onShowInFolder;
   final VoidCallback onOpen;
+  final VoidCallback? onShowLog;
 
   @override
   Widget build(BuildContext context) {
@@ -219,8 +232,11 @@ class QueueTile extends StatelessWidget {
               IconButton(tooltip: 'Open', onPressed: onOpen, icon: const Icon(Icons.open_in_new)),
               IconButton(tooltip: 'Show in folder', onPressed: onShowInFolder, icon: const Icon(Icons.folder_open)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
-            ] else
+            ] else ...[
+              if (isError && onShowLog != null)
+                IconButton(tooltip: 'Show log', onPressed: onShowLog, icon: const Icon(Icons.description_outlined)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),
+            ],
           ],
         ),
       ),

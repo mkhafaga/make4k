@@ -7,6 +7,7 @@ import 'package:make4k/engine/engine_service.dart';
 import 'package:make4k/pipeline/image_ops.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:make4k/pipeline/upscale_plan.dart';
+import 'package:make4k/queue/failure_log.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:path/path.dart' as p;
 
@@ -187,13 +188,59 @@ void main() {
 
   test('describeFailure gives short reasons', () {
     expect(describeFailure(ImageDecodeException('x')), contains("Can't read this image"));
+    expect(describeFailure(ImageDecodeException('x', 'The file is empty (0 bytes)')), 'The file is empty (0 bytes)');
     expect(
       describeFailure(EngineException('AI engine failed (exit code 3)', 'details')),
       'AI engine failed (exit code 3)',
     );
     expect(
-      describeFailure(const FileSystemException('Cannot open file', 'x', OSError('Access is denied.', 5))),
-      "Couldn't save the 4K image: Access is denied.",
+      describeFailure(SaveException('x', "Can't save the 4K image next to the original: the disk is full")),
+      contains('the disk is full'),
     );
+    expect(
+      describeFailure(ImageDecodeException('x', "Can't open the file: The system cannot find the file specified.")),
+      "Can't open the file: The system cannot find the file specified.",
+    );
+    expect(
+      describeFailure(SaveException(r'C:\pics\a_4K.jpg', r"Couldn't save the 4K image in C:\pics: Access is denied.")),
+      r"Couldn't save the 4K image in C:\pics: Access is denied.",
+    );
+    expect(
+      describeFailure(const FileSystemException('Cannot open file', 'x', OSError('Access is denied.', 5))),
+      'File error: Access is denied. (x)',
+    );
+    expect(describeFailure(StateError('boom')), 'Unexpected error: Bad state: boom');
+  });
+
+  test('describeSaveError names the cause', () {
+    String reason(int code) => describeSaveError(FileSystemException('x', 'y', OSError('msg', code)));
+    expect(reason(5), contains('read-only or protected'));
+    expect(reason(3), contains('folder no longer exists'));
+    expect(reason(112), contains('disk is full'));
+    expect(reason(32), contains('in use by another app'));
+    expect(reason(999), endsWith(': msg'));
+  });
+
+  test('any error, even an unexpected one, fails only its image; the run goes on and it is logged', () async {
+    final log = FailureLog(p.join(tmp.path, 'make4k.log'));
+    final q2 = QueueController(log: log);
+    await q2.addPaths(q.items.map((i) => i.path));
+    final run = q2.start(up, model: UpscaleModel.photo, gpuId: 1);
+    await tick();
+    up.fail('a.png', StateError('engine crashed'));
+    await tick();
+    up.fail('b.png', EngineException('AI engine failed (exit code 0xC0000005)', 'vkQueueSubmit failed'));
+    await tick();
+    up.finish('c.png');
+    final summary = await run;
+    expect((summary.done, summary.failed), (1, 2));
+    expect(q2.items.map((i) => i.error), [
+      'Unexpected error: Bad state: engine crashed',
+      'AI engine failed (exit code 0xC0000005)',
+      null,
+    ]);
+    final lines = File(log.path).readAsLinesSync();
+    expect(lines, hasLength(2));
+    expect(lines[1], endsWith('b.png | AI engine failed (exit code 0xC0000005) | vkQueueSubmit failed'));
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
@@ -9,6 +10,7 @@ import 'package:make4k/main.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:make4k/platform/native_bridge.dart';
+import 'package:make4k/queue/failure_log.dart';
 import 'package:make4k/queue/queue_controller.dart';
 import 'package:make4k/settings/app_settings.dart';
 import 'package:path/path.dart' as p;
@@ -52,6 +54,11 @@ class _FakeHost implements NativeHost {
 
   @override
   Future<void> openFile(String path) async => opened.add(path);
+
+  String version = '1.4.2+7';
+
+  @override
+  Future<String> appVersion() async => version;
 }
 
 /// Finishes every image at once.
@@ -63,6 +70,12 @@ class _InstantUpscaler implements Upscaler {
 
   /// When set, each run waits for it (to test the app mid-run).
   Completer<void>? gate;
+
+  /// Errors to throw, by file name.
+  final failures = <String, Object>{};
+
+  /// Note to return, by file name.
+  final notes = <String, String>{};
 
   @override
   Future<UpscaleResult> run(
@@ -81,6 +94,8 @@ class _InstantUpscaler implements Upscaler {
     outputs.add(output);
     await gate?.future;
     onProgress?.call(UpscaleStage.upscaling, 0.5);
+    final failure = failures[p.basename(inputPath)];
+    if (failure != null) throw failure;
     return UpscaleResult(
       outputPath: p.join(p.dirname(inputPath), '${p.basenameWithoutExtension(inputPath)}_4K.png'),
       sourceWidth: 64,
@@ -89,6 +104,7 @@ class _InstantUpscaler implements Upscaler {
       height: 2880,
       aiPasses: 2,
       facesRestored: restoreFaces ? 2 : null,
+      note: notes[p.basename(inputPath)],
     );
   }
 }
@@ -117,6 +133,8 @@ void main() {
     bool faces = true,
     SettingsStore? settings,
     Size size = const Size(1100, 800),
+    FailureLog? log,
+    NativeHost? nativeHost,
   }) async {
     upscaler = _InstantUpscaler();
     tester.view
@@ -127,9 +145,9 @@ void main() {
       Make4KApp(
         engine: _FakeEngine(status ?? EngineStatus.missing(), faces: faces),
         upscaler: upscaler,
-        host: host,
+        host: nativeHost ?? host,
         // Run file work inline: isolates don't advance under the test clock.
-        queue: QueueController(background: <R>(work) async => work()),
+        queue: QueueController(background: <R>(work) async => work(), log: log),
         settings: settings,
       ),
     );
@@ -164,6 +182,47 @@ void main() {
     expect(find.text('Drop images or folders here'), findsNothing);
   });
 
+  testWidgets('files from Explorer (one process each) are added together, not started', (tester) async {
+    // The real bridge, with the runner side played by the test (S4.3).
+    const channel = MethodChannel('make4k/native');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    void fromRunner(List<String> paths) => messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(MethodCall('filesOpened', paths)),
+      (_) {},
+    );
+
+    final a = makePng('a.png', 640, 480), b = makePng('b.png', 640, 480);
+    final notes = p.join(tmp.path, 'notes.txt');
+    File(notes).writeAsStringSync('hi');
+    final bridge = NativeBridge(initialPaths: [a]);
+    await pumpApp(
+      tester,
+      status: EngineStatus.fromDevices(const [GpuDevice(0, 'NVIDIA GeForce RTX 4070')]),
+      nativeHost: bridge,
+    );
+
+    fromRunner([b]);
+    await tester.pump(const Duration(milliseconds: 100));
+    fromRunner([a]);
+    fromRunner([notes]);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('a.png'), findsNothing, reason: 'still gathering the burst');
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(find.text('a.png'), findsOneWidget);
+    expect(find.text('b.png'), findsOneWidget);
+    expect(find.text('2 images'), findsOneWidget);
+    // One note for the whole burst.
+    expect(find.text('1 file skipped (not an image) · 1 already in the list'), findsOneWidget);
+    // Added to the list only: the user presses Make 4K.
+    expect(upscaler.models, isEmpty);
+    final makeButton = find.ancestor(of: find.text('Make 4K'), matching: find.bySubtype<ButtonStyleButton>());
+    expect(tester.widget<ButtonStyleButton>(makeButton).onPressed, isNotNull);
+  });
   testWidgets('dropped files are added; other files are skipped with a note', (tester) async {
     await pumpApp(tester);
     final notes = p.join(tmp.path, 'notes.txt');
@@ -229,6 +288,25 @@ void main() {
       find.ancestor(of: find.text('Make 4K'), matching: find.bySubtype<ButtonStyleButton>()),
     );
     expect(button.onPressed, isNull);
+  });
+
+  testWidgets('failed images show their reason and offer the log; the rest still run', (tester) async {
+    final log = FailureLog(p.join(tmp.path, 'make4k.log'));
+    host.nextPick = [makePng('a.png', 64, 48), makePng('b.gif', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu), log: log);
+    upscaler.failures['a.png'] = EngineException('AI engine failed (exit code -1)', 'crash');
+    upscaler.notes['b.gif'] = 'first frame only (animated image, 3 frames)';
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    expect(find.text('AI engine failed (exit code -1)'), findsOneWidget);
+    expect(find.text('Saved as b_4K.png · 3840 × 2880 · first frame only (animated image, 3 frames)'), findsOneWidget);
+    expect(find.text('1 image saved as 4K · 1 failed'), findsOneWidget);
+    expect(find.byTooltip('Show log'), findsOneWidget, reason: 'only on the failed image');
+    await tester.tap(find.byTooltip('Show log'));
+    expect(host.opened.single, log.path);
   });
 
   testWidgets('Detail boost is on by default and can be turned off', (tester) async {
@@ -312,6 +390,37 @@ void main() {
     final chip = tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Restore faces'));
     expect(chip.onSelected, isNull);
     expect(chip.selected, isFalse);
+  });
+
+  group('version', () {
+    testWidgets('the About button shows the version from the runner', (tester) async {
+      await pumpApp(tester);
+      await tester.pump();
+      expect(find.byTooltip('About Make4K 1.4.2'), findsOneWidget);
+      expect(find.byTooltip('Make4K 1.4.2'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('About Make4K 1.4.2'));
+      await tester.pumpAndSettle();
+      expect(find.text('1.4.2 (build 7)'), findsOneWidget);
+      expect(find.textContaining('NerdyApps'), findsOneWidget);
+    });
+
+    testWidgets('an unknown version still gives a working About box', (tester) async {
+      host.version = '';
+      await pumpApp(tester);
+      await tester.pump();
+      await tester.tap(find.byTooltip('About Make4K'));
+      await tester.pumpAndSettle();
+      expect(find.text('unknown version'), findsOneWidget);
+    });
+
+    testWidgets('the About button is there with images in the list too', (tester) async {
+      host.nextPick = [makePng('a.png', 64, 48)];
+      await pumpApp(tester);
+      await tester.tap(find.text('Add images'));
+      await settle(tester);
+      expect(find.byTooltip('About Make4K 1.4.2'), findsOneWidget);
+    });
   });
 
   group('engine status', () {

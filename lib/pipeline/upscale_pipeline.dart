@@ -21,6 +21,7 @@ class UpscaleResult {
     required this.aiPasses,
     this.facesRestored,
     this.faceError,
+    this.note,
   });
 
   final String outputPath;
@@ -35,6 +36,10 @@ class UpscaleResult {
 
   /// Why face restoration failed; the image was saved without it.
   final String? faceError;
+
+  /// Something the user should know about the result, e.g. that only the
+  /// first frame of an animated image was used.
+  final String? note;
 
   @override
   String toString() => '${sourceWidth}x$sourceHeight -> ${width}x$height (${describePlan(aiPasses)}) -> $outputPath';
@@ -89,16 +94,31 @@ abstract class Upscaler {
 // arguments: a closure built inside run() would drag run()'s whole context
 // (including onProgress, which can reach the widget tree) into the isolate
 // message and fail with "object is unsendable".
-Future<ImageDims> _decodeUprightInIsolate(String src, String dstPng, String alphaPng) =>
+Future<SourceInfo> _decodeUprightInIsolate(String src, String dstPng, String alphaPng) =>
     Isolate.run(() => decodeUpright(src, dstPng, alphaPng: alphaPng));
 
-Future<ImageDims> _resizeInIsolate(String src, String dstPng, int longSide) =>
-    Isolate.run(() => resizeLongSide(src, dstPng, longSide));
+Future<ImageDims> _resizeInIsolate(String src, String dstPng, int width, int height) =>
+    Isolate.run(() => resizeTo(src, dstPng, width, height));
 
-Future<ImageDims> _saveInIsolate(String src, String dst, bool jpeg, int quality, bool detailBoost, String? alphaPng) =>
-    Isolate.run(
-      () => saveFinal4K(src, dst, jpeg: jpeg, jpegQuality: quality, detailBoost: detailBoost, alphaPng: alphaPng),
-    );
+Future<ImageDims> _saveInIsolate(
+  String src,
+  String dst,
+  bool jpeg,
+  int quality,
+  bool detailBoost,
+  String? alphaPng,
+  bool inOutputFolder,
+) => Isolate.run(
+  () => saveFinal4K(
+    src,
+    dst,
+    jpeg: jpeg,
+    jpegQuality: quality,
+    detailBoost: detailBoost,
+    alphaPng: alphaPng,
+    inOutputFolder: inOutputFolder,
+  ),
+);
 
 class UpscalePipeline implements Upscaler {
   UpscalePipeline(this.engine);
@@ -125,19 +145,25 @@ class UpscalePipeline implements Upscaler {
       if (cancel?.isCancelled ?? false) throw UpscaleCancelled();
     }
 
+    // Progress never goes back, also when an AI pass is retried.
+    var shown = 0.0;
+    void progress(UpscaleStage stage, double value) {
+      if (value > shown) shown = value;
+      onProgress?.call(stage, shown);
+    }
+
     final input = p.absolute(inputPath);
     // Fail before any GPU work if the result couldn't be saved anyway.
     final folder = output.folder;
     if (folder != null) checkOutputFolder(folder);
     final tmp = await Directory.systemTemp.createTemp('make4k_');
     try {
-      onProgress?.call(UpscaleStage.preparing, 0);
+      progress(UpscaleStage.preparing, 0);
       final sourcePng = p.join(tmp.path, 'source.png');
       var current = sourcePng;
       final alphaPng = p.join(tmp.path, 'alpha.png');
       final source = await _decodeUprightInIsolate(input, current, alphaPng);
-      final longSide = source.width > source.height ? source.width : source.height;
-      final passes = planAiPasses(longSide);
+      final passes = planAiPassesFor(source.width, source.height);
       var size = (width: source.width, height: source.height);
 
       // Faces are restored only after an AI upscale: in images that are
@@ -147,21 +173,44 @@ class UpscalePipeline implements Upscaler {
       final aiShare = passes == 0 ? 0.0 : 1 - _prepareShare - _saveShare - faceShare;
       for (var i = 0; i < passes; i++) {
         checkCancelled();
-        if (size.width > maxAiInput || size.height > maxAiInput) {
+        // Big inputs are scaled down (memory and time), tiny ones enlarged
+        // (the engine garbles them, bug #30).
+        final engineSize = aiInputSize(size.width, size.height);
+        if (engineSize != null) {
           final to = p.join(tmp.path, 'prescaled_$i.png');
-          final r = await _resizeInIsolate(current, to, maxAiInput);
+          final r = await _resizeInIsolate(current, to, engineSize.width, engineSize.height);
           current = to;
           size = (width: r.width, height: r.height);
         }
         final out = p.join(tmp.path, 'ai_$i.png');
-        await engine.upscale(
-          input: current,
-          output: out,
-          model: model,
-          gpuId: gpuId,
-          cancel: cancel,
-          onProgress: (v) => onProgress?.call(UpscaleStage.upscaling, _prepareShare + aiShare * (i + v) / passes),
-        );
+        void passProgress(double v) => progress(UpscaleStage.upscaling, _prepareShare + aiShare * (i + v) / passes);
+        try {
+          await engine.upscale(
+            input: current,
+            output: out,
+            model: model,
+            gpuId: gpuId,
+            cancel: cancel,
+            onProgress: passProgress,
+          );
+        } on EngineException {
+          // One retry with small tiles: a full graphics card and driver
+          // hiccups are the usual causes, and small tiles need the least
+          // GPU memory. An empty result ("encode image failed", #41) is
+          // retried too: a crash while writing looks the same, and sizes the
+          // engine can never write get no AI pass at all (planAiPassesFor).
+          // A second failure is reported.
+          checkCancelled();
+          await engine.upscale(
+            input: current,
+            output: out,
+            model: model,
+            gpuId: gpuId,
+            tileSize: safeTileSize,
+            cancel: cancel,
+            onProgress: passProgress,
+          );
+        }
         current = out;
         size = (width: size.width * 4, height: size.height * 4);
       }
@@ -170,7 +219,7 @@ class UpscalePipeline implements Upscaler {
       String? faceError;
       if (faces) {
         checkCancelled();
-        onProgress?.call(UpscaleStage.restoringFaces, _prepareShare + aiShare);
+        progress(UpscaleStage.restoringFaces, _prepareShare + aiShare);
         final out = p.join(tmp.path, 'faces.png');
         try {
           facesRestored = await engine.restoreFaces(
@@ -186,19 +235,28 @@ class UpscalePipeline implements Upscaler {
       }
 
       checkCancelled();
-      onProgress?.call(UpscaleStage.saving, _prepareShare + aiShare + faceShare);
+      progress(UpscaleStage.saving, _prepareShare + aiShare + faceShare);
       final jpeg = saveAsJpeg(input, hasAlpha: source.hasAlpha, format: output.format);
-      if (folder != null) checkOutputFolder(folder); // it may have gone during the upscale
-      final dest = uniqueOutputPath(input, jpeg: jpeg, folder: folder, exists: (f) => File(f).existsSync());
-      final result = await _saveInIsolate(
-        current,
-        dest,
-        jpeg,
-        output.jpegQuality,
-        detailBoost,
-        source.hasAlpha ? alphaPng : null,
-      );
-      onProgress?.call(UpscaleStage.done, 1);
+      // Never overwrites: the name is reserved until the image is saved. A
+      // chosen output folder that went away during the upscale fails here
+      // with the reason (never saved somewhere else instead).
+      final (path: dest, :reserved) = reserveOutputPath(input, jpeg: jpeg, folder: folder);
+      final ImageDims result;
+      try {
+        result = await _saveInIsolate(
+          current,
+          dest,
+          jpeg,
+          output.jpegQuality,
+          detailBoost,
+          source.hasAlpha ? alphaPng : null,
+          folder != null,
+        );
+      } on Object {
+        if (reserved) _deleteEmpty(dest);
+        rethrow;
+      }
+      progress(UpscaleStage.done, 1);
 
       return UpscaleResult(
         outputPath: dest,
@@ -209,6 +267,7 @@ class UpscalePipeline implements Upscaler {
         aiPasses: passes,
         facesRestored: facesRestored,
         faceError: faceError,
+        note: source.note,
       );
     } finally {
       try {
@@ -217,5 +276,15 @@ class UpscalePipeline implements Upscaler {
         // Temp files are cleaned up by Windows eventually.
       }
     }
+  }
+}
+
+/// Removes the reserved, still empty result file after a failed save.
+void _deleteEmpty(String path) {
+  try {
+    final f = File(path);
+    if (f.lengthSync() == 0) f.deleteSync();
+  } on FileSystemException {
+    // Best effort.
   }
 }
