@@ -40,4 +40,12 @@ void main() {
     // Before anything else in wWinMain that could load a DLL.
     expect(setup, lessThan(source.indexOf('ForwardToRunningInstance')));
   });
+
+  // Bug #91: a lone surrogate in a file name made the UTF-16 -> UTF-8
+  // conversion fail, and 0 - 1 as unsigned asked for a 4 GB string.
+  test('UTF-16 to UTF-8 conversion tolerates broken characters', () {
+    final source = File('windows/runner/utils.cpp').readAsStringSync();
+    expect(source, isNot(matches(RegExp(r'CP_UTF8,\s*WC_ERR_INVALID_CHARS'))));
+    expect(source, isNot(contains('unsigned int target_length')));
+  });
 }
