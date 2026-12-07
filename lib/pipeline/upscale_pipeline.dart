@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:path/path.dart' as p;
 
 import '../engine/engine_service.dart';
+import '../platform/native_file.dart';
 import 'image_ops.dart';
 import 'upscale_plan.dart';
 
@@ -69,10 +70,10 @@ class OutputFolderException implements Exception {
 void checkOutputFolder(String folder) {
   // A random name, created only if nothing has it, so the test never writes
   // to or deletes a file someone else put there (bug #90).
-  final probe = File(unpredictablePath(p.join(folder, '.make4k_write_test'), ''));
+  // Deleted through its own handle when closed (bug #97).
+  final probe = unpredictablePath(p.join(folder, '.make4k_write_test'), '');
   try {
-    probe.createSync(exclusive: true);
-    probe.deleteSync();
+    NativeFile.createNew(probe, deleteOnClose: true).close();
   } on FileSystemException catch (e) {
     final reason = switch (e.osError?.errorCode) {
       2 || 3 => 'The output folder no longer exists', // file / path not found
@@ -116,6 +117,7 @@ Future<ImageDims> _resizeInIsolate(String src, String dstPng, int width, int hei
 Future<ImageDims> _saveInIsolate(
   String src,
   String dst,
+  int handle,
   bool jpeg,
   int quality,
   bool detailBoost,
@@ -134,6 +136,7 @@ Future<ImageDims> _saveInIsolate(
     inOutputFolder: inOutputFolder,
     shape: shape,
     portraitFrame: portraitFrame,
+    into: NativeFile.fromHandle(dst, handle),
   ),
 );
 
@@ -268,8 +271,8 @@ class UpscalePipeline implements Upscaler {
       // Never overwrites: the name is reserved until the image is saved. A
       // chosen output folder that went away during the upscale fails here
       // with the reason (never saved somewhere else instead).
-      final (path: dest, :reserved, :error) = reserveOutputPath(input, jpeg: jpeg, folder: folder);
-      if (!reserved) {
+      final (path: dest, :reserved, :error, :file) = reserveOutputPath(input, jpeg: jpeg, folder: folder);
+      if (!reserved || file == null) {
         // Nothing is written unless the result's own name is ours (bug #90).
         final e = error ?? FileSystemException("Can't create the file", dest);
         throw SaveException(dest, describeSaveError(e, inOutputFolder: folder != null), e.toString());
@@ -279,6 +282,7 @@ class UpscalePipeline implements Upscaler {
         result = await _saveInIsolate(
           current,
           dest,
+          file.handle,
           jpeg,
           output.jpegQuality,
           detailBoost,
@@ -288,9 +292,10 @@ class UpscalePipeline implements Upscaler {
           portraitFrame,
         );
       } on Object {
-        _deleteEmpty(dest);
+        discardReserved(file);
         rethrow;
       }
+      file.close();
       progress(UpscaleStage.done, 1);
 
       return UpscaleResult(
@@ -312,15 +317,5 @@ class UpscalePipeline implements Upscaler {
         // Temp files are cleaned up by Windows eventually.
       }
     }
-  }
-}
-
-/// Removes the reserved, still empty result file after a failed save.
-void _deleteEmpty(String path) {
-  try {
-    final f = File(path);
-    if (f.lengthSync() == 0) f.deleteSync();
-  } on FileSystemException {
-    // Best effort.
   }
 }

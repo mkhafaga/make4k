@@ -342,7 +342,7 @@ void main() {
       );
     });
 
-    test('into a read-only folder: clear reason and no .part file left', () async {
+    test('into a read-only folder: clear reason and no file left', () async {
       final locked = Directory(path('locked'))..createSync();
       final user = Platform.environment['USERNAME']!;
       final deny = await Process.run('icacls', [locked.path, '/deny', '$user:(OI)(CI)(W)']);
@@ -366,8 +366,37 @@ void main() {
       final r = reserveOutputPath(input, jpeg: true);
       expect((p.basename(r.path), r.reserved), ('photo_4K (2).jpg', true));
       expect(File(r.path).lengthSync(), 0);
-      expect(p.basename(reserveOutputPath(input, jpeg: true).path), 'photo_4K (3).jpg', reason: 'now taken');
+      final again = reserveOutputPath(input, jpeg: true);
+      expect(p.basename(again.path), 'photo_4K (3).jpg', reason: 'now taken');
+      r.file!.close();
+      again.file!.close();
     });
+
+    // Bug #97: while the result name is reserved, the folder can't be swapped
+    // for a junction to somewhere else (the handle doesn't share delete), and
+    // saving or discarding goes through that handle only.
+    for (final fail in [false, true]) {
+      test('a reserved result keeps its folder in place (${fail ? 'failed save' : 'save'})', () {
+        final pics = Directory(path('pics'))..createSync();
+        final input = write('pics/cat.png', img.encodePng(gradient(400, 300)));
+        final r = reserveOutputPath(input, jpeg: false);
+        expect(r.reserved, isTrue);
+
+        expect(() => pics.renameSync(path('moved')), throwsA(isA<FileSystemException>()));
+        expect(() => File(r.path).deleteSync(), throwsA(isA<FileSystemException>()));
+        expect(() => File(r.path).renameSync(path('elsewhere.png')), throwsA(isA<FileSystemException>()));
+
+        if (fail) {
+          discardReserved(r.file!);
+          expect(File(r.path).existsSync(), isFalse, reason: 'the reserved file was removed');
+        } else {
+          saveFinal4K(input, r.path, jpeg: false, into: r.file);
+          r.file!.close();
+          expect(img.decodePng(File(r.path).readAsBytesSync())!.width, 3840);
+        }
+        pics.renameSync(path('moved')); // free again once closed
+      });
+    }
 
     test('a folder that no longer exists is not reserved', () {
       final r = reserveOutputPath(p.join(tmp.path, 'gone', 'a.png'), jpeg: false);
@@ -376,7 +405,7 @@ void main() {
     });
   });
 
-  // Bug #90: the write test uses an unguessable name and creates it new.
+  // Bugs #90, #97: the write test uses an unguessable name, creates it new and deletes it through its handle.
   test('checkOutputFolder never touches an existing file and leaves nothing behind', () {
     final victim = File(path('.make4k_write_test_$pid'))..writeAsStringSync('keep me');
     checkOutputFolder(tmp.path);

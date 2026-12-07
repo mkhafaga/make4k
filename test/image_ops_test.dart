@@ -36,7 +36,7 @@ void main() {
     );
   });
 
-  test('saveFinal4K reports a save error with its cause, and leaves no .part file', () {
+  test('saveFinal4K reports a save error with its cause, and leaves no file', () {
     File(path('in.png')).writeAsBytesSync(img.encodePng(img.Image(width: 40, height: 30)));
     final folder = path('missing_folder');
     expect(
@@ -137,7 +137,7 @@ void main() {
     expect(out.getPixel(16, 0), img.ColorRgb8(0, 0, 255));
   });
 
-  test('saveFinal4K writes a 3840 px JPEG and leaves no .part file', () {
+  test('saveFinal4K writes a 3840 px JPEG', () {
     File(path('in.png')).writeAsBytesSync(img.encodePng(img.Image(width: 400, height: 300)));
     final dims = saveFinal4K(path('in.png'), path('out_4K.jpg'), jpeg: true);
 
