@@ -57,7 +57,13 @@ const maxDecodedBytes = maxImagePixels * 4;
 int decodedBytes(img.DecodeInfo info) {
   var bytesPerPixel = 4;
   if (info is img.PngInfo) {
-    final channels = switch (info.colorType) { 0 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 1 };
+    final channels = switch (info.colorType) {
+      0 => 1,
+      2 => 3,
+      4 => 2,
+      6 => 4,
+      _ => 1,
+    };
     bytesPerPixel = channels * (info.bits > 8 ? 2 : 1);
   } else if (info is img.TiffInfo && info.images.isNotEmpty) {
     final tiff = info.images.first;
@@ -456,8 +462,10 @@ void _paste(img.Image canvas, img.Image image, int left, int top) {
 
 /// Resizes [src] to its 4K result and saves it to [dst] as JPEG (at
 /// [jpegQuality], 1-100) or PNG, sharpened with [applyDetailBoost] when
-/// [detailBoost] is on. Writes to a temporary `.part` file first so a
-/// failure never leaves a half-written result. Throws [SaveException] when
+/// [detailBoost] is on. Writes through the handle of a file it created new
+/// (or [into], the one reserveOutputPath created), delete-pending until the
+/// data is on disk, so a failure or crash never leaves a half-written
+/// result. Throws [SaveException] when
 /// the file can't be written; [inOutputFolder] says whether [dst] is in the
 /// output folder chosen in settings (for the reason shown to the user).
 ///
@@ -521,12 +529,18 @@ ImageDims saveFinal4K(
     throw SaveException(dst, describeSaveError(e, inOutputFolder: inOutputFolder), e.toString());
   }
   try {
+    // Delete-pending while the image is written: if the app is killed or the
+    // PC loses power mid-save, Windows removes the file instead of leaving a
+    // truncated result under the real name (bug #99).
+    file.setDeletePending(true);
     file.writeAll(bytes);
+    file.setDeletePending(false);
   } on FileSystemException catch (e) {
     if (owned) _discard(file);
     throw SaveException(dst, describeSaveError(e, inOutputFolder: inOutputFolder), e.toString());
   }
-  if (owned) file.close();  return _dims(out);
+  if (owned) file.close();
+  return _dims(out);
 }
 
 /// Upright RGBA pixels of an image, for showing it on screen.
@@ -579,7 +593,7 @@ UprightPixels decodeUprightRgba(String src, {int? maxWidth, int? maxHeight}) {
 final _random = math.Random.secure();
 
 /// [path] with a random 64-bit hex tag and [suffix] appended, e.g.
-/// `photo_4K.jpg.3f9a0c12d4e5b6a7.part`: a name nobody can guess in advance.
+/// `.make4k_write_test.3f9a0c12d4e5b6a7`: a name nobody can guess in advance.
 String unpredictablePath(String path, String suffix) {
   final tag = List.generate(8, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   return '$path.$tag$suffix';
@@ -627,7 +641,7 @@ String describeSaveError(FileSystemException e, {bool inOutputFolder = false}) {
 /// Deletes [file] (through its handle, so only that file) and closes it.
 void _discard(NativeFile file) {
   try {
-    file.deleteOnClose();
+    file.setDeletePending(true);
   } on FileSystemException {
     // Best effort; it is closed either way.
   }

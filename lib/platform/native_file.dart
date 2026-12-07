@@ -21,6 +21,8 @@ import 'package:path/path.dart' as p;
 class NativeFile {
   NativeFile._(this.path, this.handle);
 
+  bool _closed = false;
+
   /// Rebuilds a [NativeFile] from [handle] in another isolate.
   NativeFile.fromHandle(this.path, this.handle);
 
@@ -93,22 +95,29 @@ class NativeFile {
     }
   }
 
-  /// Marks this file to be deleted when its handle is closed. Only this
-  /// file: whatever its path points at by now is never looked up.
-  void deleteOnClose() {
+  /// Marks this file to be deleted when its handle is closed ([pending]), or
+  /// clears that mark. Only this file: whatever its path points at by now is
+  /// never looked up.
+  void setDeletePending(bool pending) {
     final info = calloc<Uint8>(8); // FILE_DISPOSITION_INFORMATION { BOOLEAN DeleteFile; }
     final iosb = calloc<Uint8>(16);
     try {
-      info.value = 1;
+      info.value = pending ? 1 : 0;
       final status = _ntSetInformationFile(handle, iosb.cast(), info.cast(), 1, _fileDispositionInformation);
-      if (status != 0) throw _error("Can't delete the file", path, status);
+      if (status != 0) throw _error(pending ? "Can't delete the file" : "Can't keep the file", path, status);
     } finally {
       calloc.free(info);
       calloc.free(iosb);
     }
   }
 
-  void close() => _ntClose(handle);
+  /// Closes the handle; later calls do nothing (the number could belong to
+  /// another handle by then).
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _ntClose(handle);
+  }
 }
 
 /// NT form of an absolute [path] (`\??\C:\...`, `\??\UNC\server\share\...`),
@@ -162,48 +171,73 @@ const _formatMessageIgnoreInserts = 0x200;
 final _ntdll = DynamicLibrary.open('ntdll.dll');
 final _kernel32 = DynamicLibrary.open('kernel32.dll');
 
-final _ntCreateFile = _ntdll.lookupFunction<
-  Int32 Function(
-    Pointer<IntPtr>,
-    Uint32,
-    Pointer<Void>,
-    Pointer<Void>,
-    Pointer<Void>,
-    Uint32,
-    Uint32,
-    Uint32,
-    Uint32,
-    Pointer<Void>,
-    Uint32,
-  ),
-  int Function(Pointer<IntPtr>, int, Pointer<Void>, Pointer<Void>, Pointer<Void>, int, int, int, int, Pointer<Void>, int)
->('NtCreateFile');
-final _ntWriteFile = _ntdll.lookupFunction<
-  Int32 Function(
-    IntPtr,
-    IntPtr,
-    Pointer<Void>,
-    Pointer<Void>,
-    Pointer<Void>,
-    Pointer<Void>,
-    Uint32,
-    Pointer<Void>,
-    Pointer<Void>,
-  ),
-  int Function(int, int, Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>, int, Pointer<Void>, Pointer<Void>)
->('NtWriteFile');
-final _ntFlushBuffersFile = _ntdll.lookupFunction<Int32 Function(IntPtr, Pointer<Void>), int Function(int, Pointer<Void>)>(
-  'NtFlushBuffersFile',
-);
-final _ntSetInformationFile = _ntdll.lookupFunction<
-  Int32 Function(IntPtr, Pointer<Void>, Pointer<Void>, Uint32, Int32),
-  int Function(int, Pointer<Void>, Pointer<Void>, int, int)
->('NtSetInformationFile');
+final _ntCreateFile = _ntdll
+    .lookupFunction<
+      Int32 Function(
+        Pointer<IntPtr>,
+        Uint32,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Void>,
+        Uint32,
+        Uint32,
+        Uint32,
+        Uint32,
+        Pointer<Void>,
+        Uint32,
+      ),
+      int Function(
+        Pointer<IntPtr>,
+        int,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Void>,
+        int,
+        int,
+        int,
+        int,
+        Pointer<Void>,
+        int,
+      )
+    >('NtCreateFile');
+final _ntWriteFile = _ntdll
+    .lookupFunction<
+      Int32 Function(
+        IntPtr,
+        IntPtr,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Void>,
+        Uint32,
+        Pointer<Void>,
+        Pointer<Void>,
+      ),
+      int Function(
+        int,
+        int,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Void>,
+        int,
+        Pointer<Void>,
+        Pointer<Void>,
+      )
+    >('NtWriteFile');
+final _ntFlushBuffersFile = _ntdll
+    .lookupFunction<Int32 Function(IntPtr, Pointer<Void>), int Function(int, Pointer<Void>)>('NtFlushBuffersFile');
+final _ntSetInformationFile = _ntdll
+    .lookupFunction<
+      Int32 Function(IntPtr, Pointer<Void>, Pointer<Void>, Uint32, Int32),
+      int Function(int, Pointer<Void>, Pointer<Void>, int, int)
+    >('NtSetInformationFile');
 final _ntClose = _ntdll.lookupFunction<Int32 Function(IntPtr), int Function(int)>('NtClose');
 final _rtlNtStatusToDosError = _ntdll.lookupFunction<Uint32 Function(Int32), int Function(int)>(
   'RtlNtStatusToDosError',
 );
-final _formatMessageW = _kernel32.lookupFunction<
-  Uint32 Function(Uint32, Pointer<Void>, Uint32, Uint32, Pointer<Utf16>, Uint32, Pointer<Void>),
-  int Function(int, Pointer<Void>, int, int, Pointer<Utf16>, int, Pointer<Void>)
->('FormatMessageW');
+final _formatMessageW = _kernel32
+    .lookupFunction<
+      Uint32 Function(Uint32, Pointer<Void>, Uint32, Uint32, Pointer<Utf16>, Uint32, Pointer<Void>),
+      int Function(int, Pointer<Void>, int, int, Pointer<Utf16>, int, Pointer<Void>)
+    >('FormatMessageW');

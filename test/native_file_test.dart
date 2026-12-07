@@ -44,10 +44,10 @@ void main() {
     );
   });
 
-  test('deleteOnClose removes only this file', () {
+  test('setDeletePending removes only this file', () {
     final path = p.join(tmp.path, 'b.bin');
     final f = NativeFile.createNew(path)..writeAll(Uint8List(10));
-    f.deleteOnClose();
+    f.setDeletePending(true);
     f.close();
     expect(File(path).existsSync(), isFalse);
 
@@ -65,4 +65,22 @@ void main() {
       ..close();
     expect(File(path).lengthSync(), 3);
   });
-}
+
+  // Bug #99: an interrupted save (the handle closed while delete-pending, as
+  // when the app is killed) leaves no file; clearing the mark keeps it.
+  test('a delete-pending file is gone if closed before the mark is cleared', () {
+    final interrupted = p.join(tmp.path, 'interrupted.jpg');
+    NativeFile.createNew(interrupted)
+      ..setDeletePending(true)
+      ..writeAll(Uint8List(100))
+      ..close();
+    expect(File(interrupted).existsSync(), isFalse);
+
+    final finished = p.join(tmp.path, 'finished.jpg');
+    NativeFile.createNew(finished)
+      ..setDeletePending(true)
+      ..writeAll(Uint8List(100))
+      ..setDeletePending(false)
+      ..close();
+    expect(File(finished).lengthSync(), 100);
+  });}

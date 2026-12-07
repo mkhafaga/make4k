@@ -342,7 +342,7 @@ void main() {
       );
     });
 
-    test('into a read-only folder: clear reason and no .part file left', () async {
+    test('into a read-only folder: clear reason and no file left', () async {
       final locked = Directory(path('locked'))..createSync();
       final user = Platform.environment['USERNAME']!;
       final deny = await Process.run('icacls', [locked.path, '/deny', '$user:(OI)(CI)(W)']);

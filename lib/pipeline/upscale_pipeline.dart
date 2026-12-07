@@ -319,4 +319,3 @@ class UpscalePipeline implements Upscaler {
     }
   }
 }
-
