@@ -107,6 +107,11 @@ files to the run instead of releasing. `tools/release_check.ps1` holds the tag c
 
 `tools/make4k_prototype.ps1` is a PowerShell prototype of the upscaling pipeline, kept as a reference.
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems
+privately, as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Bundled third-party software (Real-ESRGAN, realesrgan-ncnn-vulkan, ncnn, GFPGAN, YuNet, ONNX Runtime, DirectML) is listed with its licenses in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
