@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The problem or the task, in your own words. Why does it matter to you?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Make4K help?
+      description: Your idea for a solution. Mockups or examples are welcome.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today?
+      description: Workarounds or other tools you use now.
