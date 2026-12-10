@@ -98,7 +98,9 @@ jobs:
             dist/SHA256SUMS.txt
             dist/release-notes.md
           if-no-files-found: error
-          retention-days: 7
+          # Only the hand-over to the publish job (or a dry run's download): a day is enough, and the files
+          # don't hold Actions storage for a week (bug #101).
+          retention-days: 1
 
   publish:
     # Tag pushes only, and only after the build job (tag check, analyze, build, test, package) succeeded.

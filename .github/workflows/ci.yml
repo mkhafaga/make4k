@@ -21,11 +21,7 @@ jobs:
         shell: pwsh
         run: ./tools/release_check_test.ps1
 
-      # Flutter, engine, analyze, build, test (shared with release.yml).
+      # Flutter, engine, analyze, build, test (shared with release.yml). The build is not uploaded: a copy of
+      # the app from every push and PR filled the Actions storage quota and made releases fail (bug #101).
+      # A dry run of release.yml (workflow_dispatch) gives the installer and zip when they're wanted.
       - uses: ./.github/actions/build-and-test
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: make4k-windows
-          path: build/windows/x64/runner/Release/
-          retention-days: 7
