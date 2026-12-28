@@ -1,7 +1,7 @@
 # Make4K: project plan
 
 Windows desktop app that AI-upscales images to 4K, fully offline.
-**Stack:** Flutter (Windows desktop) + bundled Real-ESRGAN ncnn-vulkan engine (GPU, CPU fallback).
+**Stack:** Flutter (Windows desktop) + bundled Real-ESRGAN ncnn-vulkan engine (needs a Vulkan-capable GPU).
 
 Legend: **E** = Epic, **S** = Story (sub-issue of its epic), **T** = Task (checklist inside its story).
 Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Later**.
@@ -11,24 +11,24 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 ## E1. Foundation & AI engine (MVP)
 
 **S1.1 Project setup.** As a developer, I have a Flutter Windows project that builds in CI.
-- [ ] T: Verify Flutter Windows toolchain (Visual Studio C++ workload)
-- [ ] T: Create Flutter project `make4k` with Windows target
-- [ ] T: Add `.gitignore`, README, MIT license
-- [ ] T: GitHub Actions workflow: `flutter analyze`, test, Windows build
+- [x] T: Verify Flutter Windows toolchain (Visual Studio C++ workload)
+- [x] T: Create Flutter project `make4k` with Windows target
+- [x] T: Add `.gitignore`, README, MIT license
+- [x] T: GitHub Actions workflow: `flutter analyze`, test, Windows build
 
 **S1.2 Bundle the AI engine.** As a user, the AI works offline with nothing extra to install.
-- [ ] T: Ship `realesrgan-ncnn-vulkan.exe` + models with the Windows build
-- [ ] T: Add Real-ESRGAN / ncnn license notices (BSD-3)
-- [ ] T: Dart `EngineService`: run the exe, parse % progress from stderr, cancel
-- [ ] T: Detect GPUs and prefer a dedicated one; warn when only integrated graphics exist and explain when none is found (the engine has no CPU mode)
+- [x] T: Ship `realesrgan-ncnn-vulkan.exe` + models with the Windows build
+- [x] T: Add Real-ESRGAN / ncnn license notices (BSD-3)
+- [x] T: Dart `EngineService`: run the exe, parse % progress from stderr, cancel
+- [x] T: Detect GPUs and prefer a dedicated one; warn when only integrated graphics exist and explain when none is found (the engine has no CPU mode)
 
 ## E2. Upscaling pipeline
 
 **S2.1 Upscale one image to 4K (MVP).** As a user, I get a sharp 4K version of any image whatever its size.
-- [ ] T: Read image size and apply EXIF rotation
-- [ ] T: Choose AI passes by size (≥3840: none · ≥960: one 4× pass · smaller: two; inputs above 1920 px are scaled to 1920 before a pass)
-- [ ] T: High-quality final resize so the long side is exactly 3840 px
-- [ ] T: Save next to original as `name_4K.jpg/png`, never overwrite
+- [x] T: Read image size and apply EXIF rotation
+- [x] T: Choose AI passes by size (≥3840: none · ≥960: one 4× pass · smaller: two; inputs above 1920 px are scaled to 1920 before a pass)
+- [x] T: High-quality final resize so the long side is exactly 3840 px
+- [x] T: Save next to original as `name_4K.jpg/png`, never overwrite
 
 **S2.2 Output shape options (v1.0).** As a user, I choose how non-16:9 images become 4K.
 (The choice belongs in the S3.4 Settings dialog and must be remembered there too.)
@@ -71,14 +71,14 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 ## E3. Desktop UI
 
 **S3.1 Add images (MVP).** As a user, I drag images onto the window or pick them.
-- [ ] T: Drag & drop files/folders onto the window
-- [ ] T: "Add images" file picker
-- [ ] T: Queue list: thumbnail, name, source resolution, planned work ("1280×720 → 4× AI")
+- [x] T: Drag & drop files/folders onto the window
+- [x] T: "Add images" file picker
+- [x] T: Queue list: thumbnail, name, source resolution, planned work ("1280×720 → 4× AI")
 
 **S3.2 Progress & control (MVP).** As a user, I see progress and can stop.
-- [ ] T: Per-image and overall progress bars
-- [ ] T: Cancel current / cancel all
-- [ ] T: "Open folder" / "Show file" when done
+- [x] T: Per-image and overall progress bars
+- [x] T: Cancel current / cancel all
+- [x] T: "Open folder" / "Show file" when done
 
 **S3.3 Before/after compare (v1.0).** As a user, I compare the original and the 4K result.
 - [x] T: Split slider view with zoom/pan to 100% (Compare button or thumbnail click on finished images; wheel/keys/double-click zoom, Fit/100%, EXIF-upright original, checkerboard behind transparency)
@@ -121,9 +121,10 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 
 ## GitHub dashboard (Projects)
 
+The board is private to the maintainer; the issues and milestones are public.
+
 - **Issues:** each epic and story is an issue; stories are sub-issues of their epic; tasks are checklists in the story.
 - **Labels:** `epic`, `story`, `task`, `user-action` (only the owner can do it), plus area labels `engine`, `pipeline`, `ui`, `release`, `android`, `infra`.
 - **Milestones:** MVP, v1.0, Later.
 - **Project fields:** Status (Backlog · Ready · In progress · In review · Done), Priority (P0–P2), Size (XS–XL), Milestone, Parent issue, Sub-issues progress.
 - **Views** (same layout as the other NerdyApps boards): Board (columns by Status) · Current milestone (board, MVP) · Backlog (table) · Epics & stories (table with sub-issue progress) · My actions (`user-action` items).
-- **Board:** https://github.com/users/mkhafaga/projects/5

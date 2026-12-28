@@ -34,6 +34,9 @@ maintainer merges.
 CI runs on your pull request after the maintainer approves it (a GitHub rule for first-time contributors). The
 maintainer reviews it, may ask for changes, and merges it when it's ready.
 
+Ticket numbers in commit messages and code comments up to version 1.0.0 (for example "bug #101") come from an earlier
+private repository. They don't match the issues here.
+
 ### Guidelines
 
 - One change per pull request: a fix, a feature, or a cleanup, not a mix.
