@@ -65,6 +65,43 @@ void main() {
       expect(difference(result, resampleImage(sky, 128, 80)), 0);
     });
 
+    test('brings back faint texture such as skin and fabric (bug #14)', () {
+      // Differences of a few levels, mostly below the threshold for skies.
+      final random = math.Random(14);
+      final skin = img.Image(width: 300, height: 200);
+      for (final px in skin) {
+        final d = random.nextInt(13) - 6;
+        px
+          ..r = 205 + d
+          ..g = 160 + d
+          ..b = 135 + d;
+      }
+      final original = img.gaussianBlur(skin, radius: 1);
+      for (final scale in [2, 3, 4]) {
+        final result = smoothed(original, 300 * scale, 200 * scale);
+        double lost() => difference(resampleImage(result, 300, 200), original);
+        final before = lost();
+        keepDetail(result, original, KeepDetail.forScale(scale.toDouble()));
+        expect(before, inInclusiveRange(0.7, 2), reason: '${scale}x');
+        expect(lost(), lessThan(before * 0.65), reason: '${scale}x');
+      }
+    });
+
+    test('keeps the compression traces of a sky out', () {
+      final sky = img.Image(width: 640, height: 360);
+      for (final px in sky) {
+        px
+          ..r = 90 + 70 * px.y ~/ 360
+          ..g = 140 + 60 * px.y ~/ 360
+          ..b = 215 + 25 * px.y ~/ 360;
+      }
+      final jpeg = img.decodeJpg(img.encodeJpg(sky, quality: 50))!;
+      final result = resampleImage(sky, 1920, 1080), before = result.clone();
+      keepDetail(result, jpeg, KeepDetail.forScale(3));
+      expect(difference(jpeg, sky), greaterThan(0.3));
+      expect(difference(result, before), lessThan(0.05));
+    });
+
     test('leaves the marked area alone', () {
       final original = gravel(200, 100);
       final result = smoothed(original, 400, 200), before = result.clone();
@@ -82,10 +119,17 @@ void main() {
       expect(changedAreas(i, i.clone(), 35, 25).every((v) => v == 0), isTrue);
     });
 
-    test('small images and drawings get less back', () {
-      double strength(double scale, {bool drawing = false}) => KeepDetail.forScale(scale, drawing: drawing).strength;
-      expect([strength(1.28), strength(2), strength(3), strength(6)], [1, 1, 0.5, 0.5]);
-      expect([strength(1.28, drawing: true), strength(3, drawing: true)], [0.5, 0]);
+    test('small images get less colour back, drawings less of everything', () {
+      final photos = [
+        for (final scale in [1.28, 2.0, 3.0, 6.0]) KeepDetail.forScale(scale),
+      ];
+      expect(photos.map((k) => k.strength), [1, 1, 1, 1]);
+      expect(photos.map((k) => k.colour), [1, 1, 0.5, 0.5]);
+      final drawings = [
+        for (final scale in [1.28, 3.0]) KeepDetail.forScale(scale, drawing: true),
+      ];
+      expect(drawings.map((k) => k.strength), [0.5, 0]);
+      expect(drawings.map((k) => k.textureThreshold), [2, 2]);
     });
   });
 
