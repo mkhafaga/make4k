@@ -87,6 +87,30 @@ void main() {
       }
     });
 
+    test('small originals: single pixels do not show as a grid (bug #24)', () {
+      // The finest texture there is: every other pixel lighter.
+      final original = img.Image(width: 60, height: 40);
+      for (final px in original) {
+        final v = (px.x + px.y).isEven ? 140 : 100;
+        px
+          ..r = v
+          ..g = v
+          ..b = v;
+      }
+      double contrast(double scale) {
+        final result = img.Image(width: (60 * scale).round(), height: (40 * scale).round())
+          ..clear(img.ColorRgb8(120, 120, 120));
+        keepDetail(result, original, KeepDetail.forScale(scale));
+        final inside = img.copyCrop(result, x: 40, y: 40, width: 60, height: 40).toUint8List();
+        return (inside.reduce(math.max) - inside.reduce(math.min)) / 40;
+      }
+
+      expect(contrast(3), greaterThan(0.8));
+      expect(contrast(3.5), inInclusiveRange(0.3, 0.8));
+      expect(contrast(4), lessThan(0.2));
+      expect(contrast(8), lessThan(0.2));
+    });
+
     test('keeps the compression traces of a sky out', () {
       final sky = img.Image(width: 640, height: 360);
       for (final px in sky) {
@@ -125,6 +149,7 @@ void main() {
       ];
       expect(photos.map((k) => k.strength), [1, 1, 1, 1]);
       expect(photos.map((k) => k.colour), [1, 1, 0.5, 0.5]);
+      expect(photos.map((k) => k.softness), [0, 0, 0, 1]);
       final drawings = [
         for (final scale in [1.28, 3.0]) KeepDetail.forScale(scale, drawing: true),
       ];
