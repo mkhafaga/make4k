@@ -13,7 +13,13 @@ import 'resample.dart';
 /// How much of the original's detail goes back. Tuned on real photos with a
 /// known original, compressed ones included.
 class KeepDetail {
-  const KeepDetail({this.strength = 1, this.colour = 1, this.threshold = 2, this.textureThreshold = 0.5});
+  const KeepDetail({
+    this.strength = 1,
+    this.colour = 1,
+    this.threshold = 2,
+    this.textureThreshold = 0.5,
+    this.softness = 0,
+  });
 
   /// For an original shown [scale] times as large in the result. [drawing] is
   /// for the Art model: clean lines matter more there than texture, and faint
@@ -22,7 +28,7 @@ class KeepDetail {
     final far = (scale - 2).clamp(0.0, 1.0); // 0 up to 2x (1920 px), 1 from 3x (1280 px)
     return drawing
         ? KeepDetail(strength: 0.5 * (1 - far), colour: 1 - 0.5 * far, textureThreshold: 2)
-        : KeepDetail(colour: 1 - 0.5 * far);
+        : KeepDetail(colour: 1 - 0.5 * far, softness: (scale - 3).clamp(0.0, 1.0));
   }
 
   /// Share of the missing detail that is added back (0-1).
@@ -39,6 +45,11 @@ class KeepDetail {
   /// The same where the original has texture. Lower, because skin and fabric
   /// are made of differences that small (bug #14).
   final double textureThreshold;
+
+  /// How softly the detail is enlarged (0-1). Enlarged sharply, every pixel of
+  /// a small original shows up as a dot, and together they form a grid (bug
+  /// #24). Up to 3x they are too small to see.
+  final double softness;
 }
 
 /// Adds the detail of [original] that [result] lacks to [result], in place.
@@ -86,6 +97,7 @@ void keepDetail(img.Image result, img.Image original, KeepDetail keep, {Uint8Lis
     toWidth: result.width,
     toHeight: result.height,
     channels: 3,
+    soft: keep.softness,
     readRow: (y, row) {
       for (var i = 0, s = y * row.length; i < row.length; i++, s++) {
         row[i] = missing[s] / 64;

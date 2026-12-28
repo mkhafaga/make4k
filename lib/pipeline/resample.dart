@@ -11,8 +11,10 @@ import 'package:image/image.dart' as img;
 class _Filter {
   _Filter(this.start, this.count, this.weights, this.taps);
 
-  /// Bicubic (a = -0.5), centred on pixel middles, for [from] to [to] pixels.
-  factory _Filter.bicubic(int from, int to) {
+  /// Bicubic, centred on pixel middles, for [from] to [to] pixels. [soft] goes
+  /// from 0, the usual sharp curve (a = -0.5), to 1, a curve that lets no
+  /// single source pixel stand out (cubic B-spline).
+  factory _Filter.bicubic(int from, int to, double soft) {
     final scale = from / to;
     final stretch = math.max(scale, 1.0); // when shrinking, cover all source pixels
     final support = 2 * stretch;
@@ -25,7 +27,7 @@ class _Filter {
       final hi = math.min(from, (centre + support + 0.5).floor());
       var sum = 0.0;
       for (var s = lo; s < hi; s++) {
-        sum += weights[i * taps + s - lo] = _cubic((s + 0.5 - centre) / stretch);
+        sum += weights[i * taps + s - lo] = _cubic((s + 0.5 - centre) / stretch, soft);
       }
       for (var k = 0; k < hi - lo; k++) {
         weights[i * taps + k] /= sum;
@@ -41,17 +43,20 @@ class _Filter {
   final Float64List weights;
   final int taps;
 
-  static double _cubic(double x) {
+  static double _cubic(double x, double soft) {
     x = x.abs();
-    if (x < 1) return (1.5 * x - 2.5) * x * x + 1;
-    if (x < 2) return ((-0.5 * x + 2.5) * x - 4) * x + 2;
-    return 0;
+    if (x >= 2) return 0;
+    final sharp = x < 1 ? (1.5 * x - 2.5) * x * x + 1 : ((-0.5 * x + 2.5) * x - 4) * x + 2;
+    if (soft == 0) return sharp;
+    final smooth = x < 1 ? (0.5 * x - 1) * x * x + 2 / 3 : (2 - x) * (2 - x) * (2 - x) / 6;
+    return sharp + soft * (smooth - sharp);
   }
 }
 
 /// Resizes rows of [channels] interleaved values. [readRow] fills a row of the
 /// source (called once per row, from the top); [writeRow] gets each finished
-/// row. Only the rows the filter needs are kept, never the whole image.
+/// row. Only the rows the filter needs are kept, never the whole image. [soft]
+/// (0-1) trades sharpness for a result in which single source pixels don't show.
 void resampleRows({
   required int width,
   required int height,
@@ -60,8 +65,9 @@ void resampleRows({
   required int channels,
   required void Function(int y, Float32List row) readRow,
   required void Function(int y, Float32List row) writeRow,
+  double soft = 0,
 }) {
-  final fx = _Filter.bicubic(width, toWidth), fy = _Filter.bicubic(height, toHeight);
+  final fx = _Filter.bicubic(width, toWidth, soft), fy = _Filter.bicubic(height, toHeight, soft);
   final source = Float32List(width * channels);
   final kept = List.generate(fy.taps, (_) => Float32List(toWidth * channels));
   final out = Float32List(toWidth * channels);
