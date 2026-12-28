@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import '../platform/native_file.dart';
 
 import 'detail_boost.dart';
+import 'resample.dart';
 import 'upscale_plan.dart';
 
 /// An image Make4K can't read, with a short reason the user can act on.
@@ -399,16 +400,11 @@ img.Image _withAlpha(img.Image rgb, img.Image alpha) {
   return img.Image.fromBytes(width: src.width, height: src.height, bytes: out.buffer, numChannels: 4);
 }
 
+/// [image] at [width] x [height], every source pixel counted (bug #10).
 img.Image _resize(img.Image image, int width, int height) {
   if (image.width == width && image.height == height) return image;
-  // Averaging avoids aliasing when shrinking a lot; cubic is sharper otherwise.
-  final shrinkingALot = width * 2 < image.width || height * 2 < image.height;
-  return img.copyResize(
-    image,
-    width: width,
-    height: height,
-    interpolation: shrinkingALot ? img.Interpolation.average : img.Interpolation.cubic,
-  );
+  if (image.format != img.Format.uint8 || image.hasPalette) image = _plain8Bit(image, alpha: image.hasAlpha);
+  return resampleImage(image, width, height);
 }
 
 /// Scales the PNG [src] to [width] x [height] and writes a PNG. Enlarging
