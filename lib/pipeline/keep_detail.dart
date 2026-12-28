@@ -10,17 +10,19 @@ import 'package:image/image.dart' as img;
 
 import 'resample.dart';
 
-/// How much of the original's detail goes back, by how far it was enlarged.
-/// Tuned on real photos with a known original. The more an image is enlarged,
-/// the less detail it has to give and the more its compression noise shows.
+/// How much of the original's detail goes back. Tuned on real photos with a
+/// known original, compressed ones included.
 class KeepDetail {
-  const KeepDetail({required this.strength, required this.colour, this.threshold = 2});
+  const KeepDetail({this.strength = 1, this.colour = 1, this.threshold = 2, this.textureThreshold = 0.5});
 
   /// For an original shown [scale] times as large in the result. [drawing] is
-  /// for the Art model: clean lines matter more there than texture.
+  /// for the Art model: clean lines matter more there than texture, and faint
+  /// marks around them are compression noise.
   factory KeepDetail.forScale(double scale, {bool drawing = false}) {
     final far = (scale - 2).clamp(0.0, 1.0); // 0 up to 2x (1920 px), 1 from 3x (1280 px)
-    return KeepDetail(strength: drawing ? 0.5 * (1 - far) : 1 - 0.5 * far, colour: 1 - 0.5 * far);
+    return drawing
+        ? KeepDetail(strength: 0.5 * (1 - far), colour: 1 - 0.5 * far, textureThreshold: 2)
+        : KeepDetail(colour: 1 - 0.5 * far);
   }
 
   /// Share of the missing detail that is added back (0-1).
@@ -30,9 +32,13 @@ class KeepDetail {
   /// coarsely, so small images would get blotches back.
   final double colour;
 
-  /// Differences up to this many levels are left out: in skies and other
-  /// smooth areas they are compression blocks, not detail.
+  /// Differences up to this many levels are left out where the original is
+  /// smooth: in skies they are compression blocks, not detail.
   final double threshold;
+
+  /// The same where the original has texture. Lower, because skin and fabric
+  /// are made of differences that small (bug #14).
+  final double textureThreshold;
 }
 
 /// Adds the detail of [original] that [result] lacks to [result], in place.
@@ -44,6 +50,7 @@ void keepDetail(img.Image result, img.Image original, KeepDetail keep, {Uint8Lis
   if (keep.strength <= 0) return;
   final w = original.width, h = original.height;
   final src = original.toUint8List(), out = result.toUint8List();
+  final texture = keep.textureThreshold < keep.threshold ? _texture(src, w, h) : null;
   // What is missing, in 1/64 levels.
   final missing = Int16List(w * h * 3);
   resampleRows(
@@ -58,9 +65,12 @@ void keepDetail(img.Image result, img.Image original, KeepDetail keep, {Uint8Lis
         final r = src[o] - row[i], g = src[o + 1] - row[i + 1], b = src[o + 2] - row[i + 2];
         final light = 0.299 * r + 0.587 * g + 0.114 * b;
         final weight = 64 * keep.strength * (keepOut == null ? 1 : 1 - keepOut[y * w + x] / 255);
+        final threshold = texture == null
+            ? keep.threshold
+            : keep.threshold + (keep.textureThreshold - keep.threshold) * texture[y * w + x] / 255;
         double part(double d) {
           final v = light + keep.colour * (d - light);
-          final size = v.abs() - keep.threshold;
+          final size = v.abs() - threshold;
           return size <= 0 ? 0 : (v < 0 ? -size : size) * weight;
         }
 
@@ -87,6 +97,62 @@ void keepDetail(img.Image result, img.Image original, KeepDetail keep, {Uint8Lis
       }
     },
   );
+}
+
+/// Where an RGB image has texture: 0 = smooth (at most the traces JPEG leaves
+/// in a sky), 255 = textured. Goes by how much the brightness varies around
+/// each pixel, in levels.
+Uint8List _texture(Uint8List rgb, int w, int h) {
+  const smooth = 0.7, textured = 1.4;
+  final n = w * h;
+  final light = Float32List(n);
+  for (var i = 0, o = 0; i < n; i++, o += 3) {
+    light[i] = 0.299 * rgb[o] + 0.587 * rgb[o + 1] + 0.114 * rgb[o + 2];
+  }
+  final fine = _boxBlur(light, w, h, 2);
+  for (var i = 0; i < n; i++) {
+    final d = light[i] - fine[i];
+    fine[i] = d * d;
+  }
+  final energy = _boxBlur(fine, w, h, 7);
+  final out = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    final t = (math.sqrt(math.max(0, energy[i])) - smooth) / (textured - smooth);
+    out[i] = (255 * t.clamp(0.0, 1.0)).round();
+  }
+  return out;
+}
+
+/// Average of the square of side 2 [r] + 1 around each pixel, edges clamped.
+Float32List _boxBlur(Float32List src, int w, int h, int r) {
+  final size = 2 * r + 1;
+  final rows = Float32List(w * h), out = Float32List(w * h);
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    var sum = 0.0;
+    for (var i = -r; i <= r; i++) {
+      sum += src[row + i.clamp(0, w - 1)];
+    }
+    for (var x = 0; x < w; x++) {
+      rows[row + x] = sum / size;
+      sum += src[row + math.min(x + r + 1, w - 1)] - src[row + math.max(x - r, 0)];
+    }
+  }
+  final sums = Float64List(w);
+  for (var i = -r; i <= r; i++) {
+    final row = i.clamp(0, h - 1) * w;
+    for (var x = 0; x < w; x++) {
+      sums[x] += rows[row + x];
+    }
+  }
+  for (var y = 0; y < h; y++) {
+    final row = y * w, enter = math.min(y + r + 1, h - 1) * w, leave = math.max(y - r, 0) * w;
+    for (var x = 0; x < w; x++) {
+      out[row + x] = sums[x] / size;
+      sums[x] += rows[enter + x] - rows[leave + x];
+    }
+  }
+  return out;
 }
 
 void _readBytes(Uint8List bytes, int y, Float32List row) {

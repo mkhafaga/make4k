@@ -54,6 +54,7 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 - [x] T: Detail boost on/off setting (default on), applied to the final image only
 - [x] T: Tests: the boost raises measured fine detail and doesn't create halos on flat areas
 - [x] T: Put the photo's own fine detail back after the AI step, and sharpen less the closer the photo is to 4K (bug #9)
+- [x] T: Put faint texture (skin, fabric) back too, at every photo size, and keep compression blocks out of smooth areas (bug #14)
 
 **S2.6 More AI models (v1.0).** As a user, I can try a model that keeps more natural texture.
 - [x] T: Add `realesr-general-x4v3` (BSD-3) as "Natural", converted from the official .pth by `tools/convert_srvgg.py` (no PyTorch)
