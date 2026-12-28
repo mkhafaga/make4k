@@ -130,6 +130,12 @@ class QueueController extends ChangeNotifier {
   // ---- run state ----
   bool _running = false;
   bool _stopRequested = false;
+
+  /// The finished image being made 4K again, when this run is only for it.
+  QueueItem? _redo;
+
+  /// Whether waiting images belong to the current run (not in a redo).
+  bool get _takesWaiting => _running && _redo == null;
   QueueItem? _current;
   int _runTotal = 0;
   int _runFinished = 0;
@@ -165,7 +171,7 @@ class QueueController extends ChangeNotifier {
 
   /// Adds image files and every image inside the given folders (recursively),
   /// then reads each image's size in the background. Images added during a
-  /// run are included in it.
+  /// run are included in it, unless it only redoes one image.
   Future<AddResult> addPaths(Iterable<String> paths) async {
     final candidates = <String>[];
     for (final path in paths) {
@@ -193,7 +199,7 @@ class QueueController extends ChangeNotifier {
 
     if (added.isNotEmpty) {
       _items.addAll(added);
-      if (_running) _runTotal += added.length;
+      if (_takesWaiting) _runTotal += added.length;
       notifyListeners();
       for (final item in added) {
         await _readSize(item);
@@ -215,7 +221,7 @@ class QueueController extends ChangeNotifier {
         ..state = QueueItemState.unreadable
         ..error = describeFailure(e);
       log?.add(path, item.error!, failureDetails(e));
-      if (_running) _runTotal--; // won't be processed
+      if (_takesWaiting) _runTotal--; // won't be processed
     }
     if (_items.contains(item)) notifyListeners();
   }
@@ -224,7 +230,7 @@ class QueueController extends ChangeNotifier {
   /// removed; cancel it instead.
   void remove(QueueItem item) {
     if (item == _current) return;
-    if (_running && (item.isPending || item.state == QueueItemState.reading)) _runTotal--;
+    if (_takesWaiting && (item.isPending || item.state == QueueItemState.reading)) _runTotal--;
     if (_items.remove(item)) notifyListeners();
   }
 
@@ -237,6 +243,10 @@ class QueueController extends ChangeNotifier {
 
   /// Makes every pending image 4K, one at a time. Failed and cancelled images
   /// from an earlier run are retried.
+  ///
+  /// With [redo], makes only that finished image 4K again. Its earlier result
+  /// stays on disk (the new one gets its own name), and is what the list shows
+  /// again if the redo is cancelled.
   Future<RunSummary> start(
     Upscaler upscaler, {
     required UpscaleModel model,
@@ -244,27 +254,34 @@ class QueueController extends ChangeNotifier {
     bool detailBoost = true,
     bool restoreFaces = false,
     OutputOptions output = const OutputOptions(),
+    QueueItem? redo,
   }) async {
-    if (_running) return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
+    if (_running || (redo != null && (redo.state != QueueItemState.done || !_items.contains(redo)))) {
+      return (done: 0, failed: 0, cancelled: 0, lastOutput: null);
+    }
     this.output = output;
-    for (final i in _items) {
-      if (i.state == QueueItemState.failed || i.state == QueueItemState.cancelled) {
-        i
-          ..state = QueueItemState.ready
-          ..error = null;
+    if (redo == null) {
+      for (final i in _items) {
+        if (i.state == QueueItemState.failed || i.state == QueueItemState.cancelled) {
+          i
+            ..state = QueueItemState.ready
+            ..error = null;
+        }
       }
     }
     _running = true;
+    _redo = redo;
     _stopRequested = false;
     _runFinished = 0;
-    _runTotal = _items.where((i) => i.isPending || i.state == QueueItemState.reading).length;
+    _runTotal = redo != null ? 1 : _items.where((i) => i.isPending || i.state == QueueItemState.reading).length;
     notifyListeners();
 
     var done = 0, failed = 0, cancelled = 0;
     String? lastOutput;
     try {
       while (!_stopRequested) {
-        final next = _items.where((i) => i.state == QueueItemState.ready).firstOrNull;
+        if (redo != null && _runFinished > 0) break;
+        final next = redo ?? _items.where((i) => i.state == QueueItemState.ready).firstOrNull;
         if (next == null) {
           // Images still having their size read join as soon as they're ready.
           if (_items.any((i) => i.state == QueueItemState.reading)) {
@@ -305,7 +322,7 @@ class QueueController extends ChangeNotifier {
           lastOutput = result.outputPath;
           done++;
         } on UpscaleCancelled {
-          next.state = QueueItemState.cancelled;
+          next.state = redo == null ? QueueItemState.cancelled : QueueItemState.done;
           cancelled++;
         } on Object catch (e) {
           // Whatever went wrong, it stays with this image: the run moves on.
@@ -324,6 +341,7 @@ class QueueController extends ChangeNotifier {
       }
     } finally {
       _running = false;
+      _redo = null;
       _current = null;
       notifyListeners();
     }

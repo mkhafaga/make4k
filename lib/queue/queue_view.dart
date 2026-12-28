@@ -84,12 +84,17 @@ class QueueList extends StatelessWidget {
     required this.controller,
     required this.onShowInFolder,
     required this.onOpen,
+    this.onRedo,
     this.onShowLog,
   });
 
   final QueueController controller;
   final void Function(String path) onShowInFolder;
   final void Function(String path) onOpen;
+
+  /// Makes a finished image 4K again with the settings chosen now; null while
+  /// that isn't possible (during a run, no graphics card).
+  final void Function(QueueItem item)? onRedo;
 
   /// Opens the failure log; offered on images that failed.
   final VoidCallback? onShowLog;
@@ -116,6 +121,7 @@ class QueueList extends StatelessWidget {
             resultPath: item.result!.outputPath,
             shape: item.result!.shape,
           ),
+          onRedo: onRedo == null ? null : () => onRedo!(item),
           onShowLog: onShowLog,
         );
       },
@@ -173,6 +179,7 @@ class QueueTile extends StatelessWidget {
     required this.onShowInFolder,
     required this.onOpen,
     required this.onCompare,
+    this.onRedo,
     this.onShowLog,
   });
 
@@ -185,6 +192,9 @@ class QueueTile extends StatelessWidget {
 
   /// Opens the before/after view (finished images only).
   final VoidCallback onCompare;
+
+  /// Makes the image 4K again (finished images only); null disables it.
+  final VoidCallback? onRedo;
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +264,11 @@ class QueueTile extends StatelessWidget {
               )
             else if (state == QueueItemState.done) ...[
               IconButton(tooltip: 'Compare', onPressed: onCompare, icon: const Icon(Icons.compare)),
+              IconButton(
+                tooltip: 'Redo with the settings chosen now',
+                onPressed: onRedo,
+                icon: const Icon(Icons.refresh),
+              ),
               IconButton(tooltip: 'Open', onPressed: onOpen, icon: const Icon(Icons.open_in_new)),
               IconButton(tooltip: 'Show in folder', onPressed: onShowInFolder, icon: const Icon(Icons.folder_open)),
               IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Icons.close)),

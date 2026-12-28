@@ -416,6 +416,31 @@ void main() {
     expect(find.text('Saved as b_4K.png · 3840 × 2880 · 2 faces restored'), findsOneWidget);
   });
 
+  testWidgets('a finished image can be redone, e.g. with Restore faces', (tester) async {
+    const redo = 'Redo with the settings chosen now';
+    host.nextPick = [makePng('a.png', 64, 48), makePng('b.png', 64, 48)];
+    await pumpApp(tester, status: EngineStatus.fromDevices(gpu));
+    await tester.tap(find.text('Add images'));
+    await settle(tester);
+    expect(find.byTooltip(redo), findsNothing); // not before it's done
+    await tester.tap(find.text('Make 4K'));
+    await settle(tester);
+
+    await tester.tap(find.text('Restore faces'));
+    await settle(tester);
+    upscaler.gate = Completer<void>();
+    await tester.tap(find.byTooltip(redo).first);
+    await settle(tester);
+    // During the run the other image can't be redone.
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh)).onPressed, isNull);
+    upscaler.gate!.complete();
+    await settle(tester);
+
+    expect(upscaler.faces, [false, false, true]);
+    expect(find.text('Saved as a_4K.png · 3840 × 2880 · 2 faces restored'), findsOneWidget);
+    expect(find.text('Saved as b_4K.png · 3840 × 2880'), findsOneWidget);
+  });
+
   testWidgets('Restore faces is unavailable when its files are missing', (tester) async {
     host.nextPick = [makePng('a.png', 64, 48)];
     await pumpApp(tester, status: EngineStatus.fromDevices(gpu), faces: false);
@@ -779,6 +804,7 @@ void main() {
         expect(tester.takeException(), isNull);
         upscaler.gate!.complete();
         await settle(tester);
+        expect(tester.takeException(), isNull); // finished rows, with all their buttons
 
         await tester.tap(find.byTooltip('Settings'));
         await tester.pumpAndSettle();
