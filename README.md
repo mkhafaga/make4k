@@ -4,11 +4,11 @@ Offline AI upscaler for Windows: drop in any image and get a sharp 4K version (l
 Upscaling uses [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (ncnn-vulkan build) on your GPU; any Vulkan-capable graphics works, integrated included.
 Nothing is uploaded.
 
-Status: early development. See [PLAN.md](PLAN.md) and the [project board](https://github.com/users/mkhafaga/projects/5).
+**[Download the latest version](https://github.com/mkhafaga/make4k/releases/latest)** · What's done and what's next: [PLAN.md](PLAN.md)
 
 ## Install
 
-Make4K runs on 64-bit Windows 10 or 11. Two downloads, same app:
+Make4K runs on 64-bit Windows 10 or 11. The [latest release](https://github.com/mkhafaga/make4k/releases/latest) has two downloads, same app:
 
 - **`Make4K-<version>-setup.exe`**: installs for your user account only (no admin rights needed) into
   `%LOCALAPPDATA%\Programs\Make4K`, adds a Start menu shortcut, and can be removed from Settings > Apps.
@@ -69,6 +69,7 @@ official `GFPGANv1.4.pth` (needs Python with `torch` and `onnx`):
 python tools/export_gfpgan.py GFPGANv1.4.pth gfpgan_v1.4.onnx
 powershell -ExecutionPolicy Bypass -File tools/fetch_engine.ps1 -GfpganOnnx gfpgan_v1.4.onnx
 ```
+
 ### Package
 
 `tools/package.ps1` builds the release and writes the installer and portable zip to `dist/`, named after the
