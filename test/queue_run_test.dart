@@ -160,6 +160,82 @@ void main() {
     expect(q.items.every((i) => i.state == QueueItemState.done), isTrue);
   });
 
+  group('redo', () {
+    late UpscaleResult first;
+
+    /// a.png is done, b.png and c.png are still waiting.
+    setUp(() async {
+      final run = q.start(up, model: UpscaleModel.photo, gpuId: 1);
+      await tick();
+      up.finish('a.png');
+      await tick();
+      q.cancelAll();
+      await run;
+      first = item('a.png').result!;
+      up.calls.clear();
+      up.boosts.clear();
+    });
+
+    Future<RunSummary> redo(String name) =>
+        q.start(up, model: UpscaleModel.photo, gpuId: 1, detailBoost: false, redo: item(name));
+
+    test('runs only that image, with the new settings', () async {
+      final run = redo('a.png');
+      await tick();
+      expect(item('a.png').state, QueueItemState.working);
+      expect(q.runTotal, 1);
+      up.finish('a.png');
+      expect((await run).done, 1);
+      expect(up.calls, ['a.png']);
+      expect(up.boosts, [false]);
+      expect(item('a.png').state, QueueItemState.done);
+      expect(item('a.png').result, isNot(same(first)));
+      expect(item('b.png').state, QueueItemState.cancelled); // as the first run left it
+      expect(item('c.png').state, QueueItemState.ready);
+      expect(q.isRunning, isFalse);
+    });
+
+    test('cancelling it brings the earlier result back', () async {
+      final run = redo('a.png');
+      await tick();
+      q.cancelCurrent();
+      expect((await run).cancelled, 1);
+      expect(item('a.png').state, QueueItemState.done);
+      expect(item('a.png').result, same(first));
+    });
+
+    test('when it fails, the reason is shown and Make 4K tries again', () async {
+      final run = redo('a.png');
+      await tick();
+      up.fail('a.png', ImageDecodeException('a.png'));
+      expect((await run).failed, 1);
+      expect(item('a.png').state, QueueItemState.failed);
+      expect(item('a.png').error, isNotNull);
+      expect(item('a.png').isPending, isTrue);
+    });
+
+    test('images added or removed meanwhile do not join it or change its count', () async {
+      final run = redo('a.png');
+      await tick();
+      final d = File(p.join(tmp.path, 'd.png'))..writeAsBytesSync(img.encodePng(img.Image(width: 10, height: 10)));
+      await q.addPaths([d.path]);
+      q.remove(item('c.png'));
+      expect(q.runTotal, 1);
+      up.finish('a.png');
+      await run;
+      expect(up.calls, ['a.png']);
+      expect(item('d.png').state, QueueItemState.ready);
+    });
+
+    test('does nothing for an image that is not finished, or was removed', () async {
+      expect((await redo('b.png')).done, 0);
+      final a = item('a.png');
+      q.remove(a);
+      await q.start(up, model: UpscaleModel.photo, gpuId: 1, redo: a);
+      expect(up.calls, isEmpty);
+    });
+  });
+
   test('images added during a run join it', () async {
     final run = q.start(up, model: UpscaleModel.photo, gpuId: 1);
     await tick();

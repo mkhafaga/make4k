@@ -238,7 +238,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (folders.isNotEmpty) await _add(folders);
   }
 
-  Future<void> _start() async {
+  /// Makes the waiting images 4K, or only [redo] again.
+  Future<void> _start({QueueItem? redo}) async {
     final gpu = _status?.selected;
     if (gpu == null) return;
     final r = await _queue.start(
@@ -248,6 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
       detailBoost: _settings.detailBoost,
       restoreFaces: _settings.restoreFaces && _facesAvailable,
       output: _settings.output,
+      redo: redo,
     );
     if (!mounted) return;
     final parts = [
@@ -366,6 +368,7 @@ class _HomeScreenState extends State<HomeScreen> {
               controller: _queue,
               onShowInFolder: widget.host.showInFolder,
               onOpen: widget.host.openFile,
+              onRedo: ready && !running ? (item) => _start(redo: item) : null,
               onShowLog: _queue.log == null ? null : () => widget.host.openFile(_queue.log!.path),
             ),
       bottomNavigationBar: Padding(

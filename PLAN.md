@@ -97,6 +97,9 @@ Milestones: **MVP** (first usable build) · **v1.0** (polished release) · **Lat
 **S3.5 App look (v1.0).**
 - [x] T: App icon, light/dark theme, window title and about box (icon drawn by `tools/make_icon.dart`; Light/Dark/Like Windows in Settings; native title bar follows the theme)
 
+**S3.6 Redo (v1.0).** As a user, I can make a finished photo 4K again with other settings, such as Restore faces.
+- [x] T: Redo button on finished images: runs only that image with the settings chosen now; the earlier result stays on disk, and comes back in the list if the redo is cancelled
+
 ## E4. Packaging & release (v1.0)
 
 **S4.1 Installable app.** As a user, I install Make4K like any Windows app.
