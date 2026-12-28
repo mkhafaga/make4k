@@ -12,11 +12,13 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 class DetailBoost {
-  // Defaults tuned against ground truth: real 4K photos shrunk to 960 px with
-  // JPEG q75, upscaled with realesrgan-x4plus, then compared with the original.
-  // They bring texture detail back to about the original's level without
-  // touching flat skies.
-  const DetailBoost({this.sigma = 1.2, this.amount = 0.85, this.threshold = 1.5, this.limit = 18});
+  const DetailBoost({this.sigma = 1.2, this.amount = 0.5, this.threshold = 1.5, this.limit = 18});
+
+  /// For an original shown [scale] times as large in the result. Tuned on
+  /// real photos with a known original, after their own detail was put back
+  /// (keep_detail.dart): the closer the original is to 4K, the less is
+  /// missing. More than this only adds crispness the photo never had (bug #9).
+  factory DetailBoost.forScale(double scale) => DetailBoost(amount: ((scale - 1) / 4).clamp(0.0, 0.5));
 
   /// Blur radius (Gaussian sigma, in output pixels) the detail is measured against.
   final double sigma;
@@ -35,6 +37,7 @@ class DetailBoost {
 
 /// Returns a sharpened copy of [image] (8-bit, RGB or RGBA; alpha is kept).
 img.Image applyDetailBoost(img.Image image, [DetailBoost boost = DetailBoost.standard]) {
+  if (boost.amount <= 0) return image;
   var src = image;
   if (src.hasPalette || src.format != img.Format.uint8 || src.numChannels < 3) {
     src = src.convert(format: img.Format.uint8, numChannels: src.hasAlpha ? 4 : 3);

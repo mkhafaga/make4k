@@ -3,10 +3,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:make4k/engine/engine_service.dart';
+import 'package:make4k/pipeline/resample.dart';
 import 'package:make4k/pipeline/upscale_pipeline.dart';
 import 'package:make4k/pipeline/upscale_plan.dart';
 import 'package:make4k/queue/queue_controller.dart';
@@ -55,6 +57,43 @@ Future<void> main() async {
   );
 
   const t = Timeout(Duration(minutes: 3));
+
+  test(
+    'a large photo keeps its fine texture (bug #9)',
+    () async {
+      final random = math.Random(9);
+      final gravel = img.Image(width: 2400, height: 1200);
+      for (final px in gravel) {
+        px
+          ..r = 60 + random.nextInt(130)
+          ..g = 50 + random.nextInt(130)
+          ..b = 40 + random.nextInt(130);
+      }
+      final photo = img.gaussianBlur(gravel, radius: 1);
+      final file = p.join(tmp.path, 'gravel.png');
+      File(file).writeAsBytesSync(img.encodePng(photo, level: 1));
+      final result = await run(file);
+      final out = img.decodePng(File(result.outputPath).readAsBytesSync())!;
+      final a = photo.toUint8List(), b = resampleImage(out, 2400, 1200).toUint8List();
+      // How alike the two textures are (correlation): 1 is identical. It was
+      // about 0 before: the engine never saw this detail.
+      var sa = 0.0, sb = 0.0, saa = 0.0, sbb = 0.0, sab = 0.0;
+      for (var i = 0; i < a.length; i++) {
+        sa += a[i];
+        sb += b[i];
+        saa += a[i] * a[i];
+        sbb += b[i] * b[i];
+        sab += a[i] * b[i];
+      }
+      final n = a.length;
+      final alike = (sab - sa * sb / n) / math.sqrt((saa - sa * sa / n) * (sbb - sb * sb / n));
+      // ignore: avoid_print
+      print('texture kept: ${alike.toStringAsFixed(3)}');
+      expect(alike, greaterThan(0.9));
+    },
+    timeout: t,
+    skip: skip,
+  );
 
   test(
     'tiny PNG: two AI passes, PNG out',

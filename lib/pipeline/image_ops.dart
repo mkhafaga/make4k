@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import '../platform/native_file.dart';
 
 import 'detail_boost.dart';
+import 'keep_detail.dart';
 import 'resample.dart';
 import 'upscale_plan.dart';
 
@@ -474,6 +475,11 @@ void _paste(img.Image canvas, img.Image image, int left, int top) {
 ///   area is left transparent instead.
 /// Detail boost runs on the image before it is framed, so the blurred
 /// background isn't sharpened.
+///
+/// [originalPng] is the image as it was before the AI passes: the fine detail
+/// they lost is put back from it ([keepDetail]; [drawing]: gentler, for the
+/// Art model). Null when there were none. [beforeFacesPng] is the AI result
+/// before faces were restored in [src]; those faces are left as they are.
 ImageDims saveFinal4K(
   String src,
   String dst, {
@@ -481,6 +487,9 @@ ImageDims saveFinal4K(
   int jpegQuality = defaultJpegQuality,
   bool detailBoost = false,
   String? alphaPng,
+  String? originalPng,
+  String? beforeFacesPng,
+  bool drawing = false,
   bool inOutputFolder = false,
   OutputShape shape = OutputShape.longSide,
   bool portraitFrame = false,
@@ -489,8 +498,37 @@ ImageDims saveFinal4K(
   final image = _read(src);
   final plan = planShape(image.width, image.height, shape, portraitFrame: portraitFrame);
   final placed = plan.image;
-  final resized = _resize(_crop(image, plan.crop), placed.width, placed.height);
-  var out = detailBoost ? applyDetailBoost(resized) : resized;
+  var resized = _resize(_crop(image, plan.crop), placed.width, placed.height);
+  // How much larger the original is shown: decides how much detail it can
+  // give back and how much sharpening the result needs.
+  var scale = math.max(placed.width, placed.height) / math.max(plan.crop.width, plan.crop.height);
+  if (originalPng != null) {
+    resized = _plain8Bit(resized, alpha: false);
+    var original = _plain8Bit(_read(originalPng), alpha: false);
+    Uint8List? faces;
+    if (beforeFacesPng != null) {
+      final before = _plain8Bit(_read(beforeFacesPng), alpha: false);
+      faces = changedAreas(before, _plain8Bit(image, alpha: false), original.width, original.height);
+    }
+    // The same part of the picture as [plan] keeps of the AI result (Fill
+    // may trim a rounding pixel).
+    if (!plan.cropsNothing) {
+      final crop = planShape(original.width, original.height, shape, portraitFrame: portraitFrame).crop;
+      if (faces != null) {
+        final mask = img.Image.fromBytes(
+          width: original.width,
+          height: original.height,
+          bytes: faces.buffer,
+          numChannels: 1,
+        );
+        faces = _crop(mask, crop).toUint8List();
+      }
+      original = _crop(original, crop);
+    }
+    scale = math.max(placed.width, placed.height) / math.max(original.width, original.height);
+    keepDetail(resized, original, KeepDetail.forScale(scale, drawing: drawing), keepOut: faces);
+  }
+  var out = detailBoost ? applyDetailBoost(resized, DetailBoost.forScale(scale)) : resized;
   if (alphaPng != null) {
     // The alpha PNG has the source's size; it is cropped like the image.
     var alpha = _read(alphaPng);

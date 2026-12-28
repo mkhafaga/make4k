@@ -122,6 +122,9 @@ Future<ImageDims> _saveInIsolate(
   int quality,
   bool detailBoost,
   String? alphaPng,
+  String? originalPng,
+  String? beforeFacesPng,
+  bool drawing,
   bool inOutputFolder,
   OutputShape shape,
   bool portraitFrame,
@@ -133,6 +136,9 @@ Future<ImageDims> _saveInIsolate(
     jpegQuality: quality,
     detailBoost: detailBoost,
     alphaPng: alphaPng,
+    originalPng: originalPng,
+    beforeFacesPng: beforeFacesPng,
+    drawing: drawing,
     inOutputFolder: inOutputFolder,
     shape: shape,
     portraitFrame: portraitFrame,
@@ -248,6 +254,7 @@ class UpscalePipeline implements Upscaler {
 
       int? facesRestored;
       String? faceError;
+      String? beforeFaces;
       if (faces) {
         checkCancelled();
         progress(UpscaleStage.restoringFaces, _prepareShare + aiShare);
@@ -259,6 +266,7 @@ class UpscalePipeline implements Upscaler {
             output: out,
             cancel: cancel,
           );
+          if (facesRestored > 0) beforeFaces = current;
           current = out;
         } on EngineException catch (e) {
           faceError = e.message; // keep the upscale; report that faces were skipped
@@ -287,6 +295,9 @@ class UpscalePipeline implements Upscaler {
           output.jpegQuality,
           detailBoost,
           source.hasAlpha ? alphaPng : null,
+          passes > 0 ? sourcePng : null,
+          beforeFaces,
+          model == UpscaleModel.art,
           folder != null,
           output.shape,
           portraitFrame,
