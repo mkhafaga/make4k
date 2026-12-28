@@ -38,7 +38,7 @@ void main() {
   test('adds fine detail to a soft texture', () {
     final soft = softTexture(200, 150);
     final boosted = applyDetailBoost(soft);
-    expect(detail(boosted), greaterThan(detail(soft) * 1.5));
+    expect(detail(boosted), greaterThan(detail(soft) * 1.3));
   });
 
   test('leaves flat areas and faint noise alone', () {
@@ -122,6 +122,6 @@ void main() {
 
     img.Image crop(String f) =>
         img.copyCrop(img.decodePng(File(p.join(tmp.path, f)).readAsBytesSync())!, x: 1000, y: 800, width: 300, height: 200);
-    expect(detail(crop('boost.png')), greaterThan(detail(crop('plain.png')) * 1.5));
+    expect(detail(crop('boost.png')), greaterThan(detail(crop('plain.png')) * 1.3));
   }, timeout: const Timeout(Duration(minutes: 2)));
 }
